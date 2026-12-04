@@ -17,6 +17,12 @@ const allowedOrigins = (process.env.CLIENT_ORIGIN || process.env.CLIENT_URL || '
   .filter(Boolean);
 
 app.disable('x-powered-by');
+// Behind Render / a load balancer: trust X-Forwarded-For so rate limits see the real client IP.
+// TRUST_PROXY = number of proxy hops (e.g. 1) or 'true'. Unset locally.
+if (process.env.TRUST_PROXY) {
+  const hops = Number(process.env.TRUST_PROXY);
+  app.set('trust proxy', Number.isInteger(hops) ? hops : process.env.TRUST_PROXY === 'true');
+}
 app.use(helmet());
 app.use(cors({
   origin(origin, callback) {
