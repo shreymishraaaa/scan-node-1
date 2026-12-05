@@ -4,6 +4,7 @@ const db = require('../config/db');
 const AppError = require('../utils/AppError');
 const { getManagedEvent, publicEvent } = require('./event.service');
 const { importGuestRows, guestSchema, MAX_GUEST_ROWS } = require('./guestImport.service');
+const zoho = require('./zohoSheets.service');
 
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const SHEETS_API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -63,7 +64,28 @@ function getSheetsIntegrationStatus() {
     configured: Boolean(creds),
     serviceAccountEmail: creds ? creds.clientEmail : null,
     defaultSyncTab: DEFAULT_SYNC_TAB,
+    zoho: zoho.getZohoIntegrationStatus(),
   };
+}
+
+// Normalises a pasted Google or Zoho Sheet link into the value stored on the event:
+// a Google spreadsheet ID, or "zoho:<resource_id>" for a Zoho Sheet workbook.
+function resolveSheetRef(input) {
+  const zohoId = zoho.extractZohoResourceId(input);
+  if (zohoId) return zoho.toZohoRef(zohoId);
+  return extractSpreadsheetId(input);
+}
+
+function sheetUrlForRef(ref) {
+  return zoho.isZohoRef(ref)
+    ? zoho.zohoSheetUrl(zoho.zohoResourceIdFromRef(ref))
+    : `https://docs.google.com/spreadsheets/d/${ref}/edit`;
+}
+
+function rejectZohoWrite(ref) {
+  if (zoho.isZohoRef(ref)) {
+    throw new AppError(400, 'Writing check-ins back is only supported for Google Sheets. Zoho Sheet links are read-only (import + analytics).');
+  }
 }
 
 function extractSpreadsheetId(input) {
@@ -238,6 +260,7 @@ async function appendScanToGoogleSheet(scanLogId) {
   const scan = rows[0];
   if (!scan) throw new AppError(404, 'Scan record not found');
   if (!scan.google_sheet_id) return { status: 'not_linked' };
+  if (zoho.isZohoRef(scan.google_sheet_id)) return { status: 'not_supported' };
 
   const auth = await getGoogleAccessToken();
   await withSpreadsheetQueue(scan.google_sheet_id, async () => {
@@ -323,6 +346,8 @@ function parseSheetRows(values) {
 
 // Confirms the service account can open a sheet before it is linked to an event.
 async function checkSheetAccess(sheetUrlOrId) {
+  const zohoId = zoho.extractZohoResourceId(sheetUrlOrId);
+  if (zohoId) return zoho.checkZohoAccess(zohoId);
   const spreadsheetId = extractSpreadsheetId(sheetUrlOrId);
   const auth = await getGoogleAccessToken();
   const meta = await sheetsRequest(
@@ -330,6 +355,7 @@ async function checkSheetAccess(sheetUrlOrId) {
     auth
   );
   return {
+    provider: 'google',
     spreadsheetId,
     title: meta.properties?.title || 'Untitled spreadsheet',
     tabs: (meta.sheets || []).map((sheet) => sheet.properties?.title).filter(Boolean),
@@ -342,6 +368,7 @@ async function checkSheetAccess(sheetUrlOrId) {
 async function getEventSheetData({ eventId, requester, tab: requestedTab }) {
   const event = await getManagedEvent(eventId, requester);
   if (!event.google_sheet_id) throw new AppError(400, 'No Google Sheet is linked to this event');
+  if (zoho.isZohoRef(event.google_sheet_id)) return getZohoEventSheetData(event, requestedTab);
 
   const auth = await getGoogleAccessToken();
   const meta = await sheetsRequest(
@@ -376,9 +403,33 @@ async function getEventSheetData({ eventId, requester, tab: requestedTab }) {
   };
 }
 
+async function getZohoEventSheetData(event, requestedTab) {
+  const resourceId = zoho.zohoResourceIdFromRef(event.google_sheet_id);
+  const tabs = await zoho.listZohoTabs(resourceId);
+  if (requestedTab && !tabs.includes(requestedTab)) throw new AppError(404, `Tab "${requestedTab}" not found in the sheet`);
+  const tab = requestedTab
+    || (event.google_sheet_import_tab && tabs.includes(event.google_sheet_import_tab) ? event.google_sheet_import_tab : tabs[0]);
+  if (!tab) throw new AppError(400, 'Zoho Sheet has no worksheets');
+
+  const [headers = [], ...rows] = await zoho.fetchZohoValues(resourceId, tab);
+  return {
+    sheet: {
+      provider: 'zoho',
+      spreadsheetId: event.google_sheet_id,
+      title: 'Zoho Sheet workbook',
+      tab,
+      tabs,
+      url: zoho.zohoSheetUrl(resourceId),
+    },
+    headers: headers.map((header) => String(header ?? '').trim()),
+    rows,
+    fetchedAt: new Date().toISOString(),
+  };
+}
+
 async function linkGoogleSheet({ eventId, requester, sheetUrlOrId, importTab, syncTab }) {
   await getManagedEvent(eventId, requester);
-  const spreadsheetId = extractSpreadsheetId(sheetUrlOrId);
+  const spreadsheetId = resolveSheetRef(sheetUrlOrId);
   const { rows } = await db.query(
     `UPDATE events
      SET google_sheet_id = $2,
@@ -418,20 +469,31 @@ async function unlinkGoogleSheet({ eventId, requester }) {
 async function importFromGoogleSheet({ eventId, requester, sheetUrlOrId, tabName }) {
   const event = await getManagedEvent(eventId, requester);
   const spreadsheetId = sheetUrlOrId
-    ? extractSpreadsheetId(sheetUrlOrId)
+    ? resolveSheetRef(sheetUrlOrId)
     : event.google_sheet_id;
   if (!spreadsheetId) {
     throw new AppError(400, 'Link a Google Sheet or provide its URL/ID first');
   }
 
-  const auth = await getGoogleAccessToken();
-  const tabs = await getSpreadsheetTabs(spreadsheetId, auth);
-  const resolvedTab = tabName?.trim() || event.google_sheet_import_tab || tabs[0];
-  if (!resolvedTab) throw new AppError(400, 'Google Sheet has no tabs');
+  let resolvedTab;
+  let values;
+  if (zoho.isZohoRef(spreadsheetId)) {
+    const resourceId = zoho.zohoResourceIdFromRef(spreadsheetId);
+    const tabs = await zoho.listZohoTabs(resourceId);
+    resolvedTab = tabName?.trim() || event.google_sheet_import_tab || tabs[0];
+    if (!resolvedTab) throw new AppError(400, 'Zoho Sheet has no worksheets');
+    values = await zoho.fetchZohoValues(resourceId, resolvedTab);
+  } else {
+    const auth = await getGoogleAccessToken();
+    const tabs = await getSpreadsheetTabs(spreadsheetId, auth);
+    resolvedTab = tabName?.trim() || event.google_sheet_import_tab || tabs[0];
+    if (!resolvedTab) throw new AppError(400, 'Google Sheet has no tabs');
 
-  const range = encodeURIComponent(formatSheetRange(resolvedTab, 'A:Z'));
-  const sheetData = await sheetsRequest(`/${encodeURIComponent(spreadsheetId)}/values/${range}`, auth);
-  const { guests, rejectedRows } = parseSheetRows(sheetData.values || []);
+    const range = encodeURIComponent(formatSheetRange(resolvedTab, 'A:Z'));
+    const sheetData = await sheetsRequest(`/${encodeURIComponent(spreadsheetId)}/values/${range}`, auth);
+    values = sheetData.values || [];
+  }
+  const { guests, rejectedRows } = parseSheetRows(values);
 
   const result = await importGuestRows({ eventId, requester, guests, rejectedRows });
 
@@ -457,11 +519,12 @@ async function importFromGoogleSheet({ eventId, requester, sheetUrlOrId, tabName
 async function syncToGoogleSheet({ eventId, requester, sheetUrlOrId, tabName }) {
   const event = await getManagedEvent(eventId, requester);
   const spreadsheetId = sheetUrlOrId
-    ? extractSpreadsheetId(sheetUrlOrId)
+    ? resolveSheetRef(sheetUrlOrId)
     : event.google_sheet_id;
   if (!spreadsheetId) {
     throw new AppError(400, 'Link a Google Sheet or provide its URL/ID first');
   }
+  rejectZohoWrite(spreadsheetId);
 
   const targetTab = tabName?.trim() || event.google_sheet_sync_tab || DEFAULT_SYNC_TAB;
   const auth = await getGoogleAccessToken();
@@ -556,6 +619,8 @@ module.exports = {
   getGoogleAccessToken,
   sheetsRequest,
   extractSpreadsheetId,
+  resolveSheetRef,
+  sheetUrlForRef,
   formatSheetRange,
   parseSheetRows,
   linkGoogleSheet,

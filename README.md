@@ -98,6 +98,7 @@ ScanNode/
 
    ```bash
    psql -d scannode -f database/migrations/20261203_attendee_signup.sql
+   psql -d scannode -f database/migrations/20261205_zoho_form_entries.sql
    ```
 
 2. **Configure and run the backend:**
@@ -236,6 +237,35 @@ curl -i -b admin.txt -X POST "$API/auth/logout"
    - `GOOGLE_SERVICE_ACCOUNT_JSON='{"client_email":...,"private_key":...}'`
 3. Open your Google Sheet and click **Share** → grant **Editor** access to the Service Account email (the UI on `/events/[id]` displays this email with a copy button).
 4. Ensure your import tab has `name` and `email` column headers. Use **Import from Sheet** to generate virtual IDs and QR tokens. Every authorized volunteer scan is appended to the `ScanNode Scan Log` tab (created automatically) with the event, scan time, volunteer, attendee, and result. **Sync check-ins to Sheet** refreshes the guest snapshot tab with attendance status, check-in time, volunteer, and scan time. The Admin and Super Admin dashboards show sheet-link status; open the event to manage imports, syncs, attendee details, and CSV export.
+
+
+## Zoho public reports and submissions
+
+Public Zoho Forms registration and Zoho Creator check-in report links can be saved separately on an event and displayed as embedded reports. On the event page, paste each public permalink into its matching field and save it. If Zoho blocks embedding, use **Open report in new tab**. Apply `database/migrations/20261205_zoho_forms_report_url.sql` and `database/migrations/20261205_zoho_creator_report_url.sql` to existing databases.
+
+When both reports are linked, the event page also loads the Leadership Circle dashboard directly from Zoho's read-only APIs. Configure `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, and `ZOHO_DATA_CENTER` in `backend/.env`, then generate `ZOHO_ANALYTICS_REFRESH_TOKEN` with the Forms and Creator read scopes listed in `backend/.env.example`. If the Forms report name cannot be matched uniquely to an owned form, set `ZOHO_FORMS_FORM_ID` as well. Keep credentials only in the backend environment; do not put them in the browser or paste them into chat. The dashboard calculates attendance, registration/payment reconciliation, discounts, accommodations, coupon use, geography, and check-in operations from fetched records. It refreshes without caching and provides CSV exports. Until API credentials are configured, the dashboard reports the setup/authentication error rather than showing fabricated data.
+
+The embedded reports are view-only; they do not import records into ScanNode or create attendees. To store Forms submissions in ScanNode:
+
+1. Apply `database/migrations/20261205_zoho_form_entries.sql`.
+2. Open an event → **Zoho Forms** → **Setup / import** and copy the event's secret webhook URL.
+3. In Zoho Forms, open the form → **Integrations** → **Webhooks**; paste the URL and configure POST with a JSON payload containing all fields.
+4. New submissions are stored and shown in the event page's table, refreshed every 10 s. Entries with a name and email are added as guests automatically.
+5. To load earlier submissions, export the Zoho Forms report as CSV and upload it in **Existing entries**. Re-uploads are matched by entry ID or email.
+
+Zoho must reach the backend over the internet: set `PUBLIC_API_URL` (e.g. `https://your-backend.onrender.com/api`) so the URL shown is the public one. A `localhost` URL only works through a tunnel such as ngrok.
+
+## Zoho Sheet setup (read-only)
+
+Zoho Sheet links work anywhere a Google Sheet link is accepted: event creation, **Import from Sheet**, event analytics (auto-refresh), and the Super Admin live sheet feed. Writing back (scan log, check-in sync) remains Google-only.
+
+1. Open the Zoho API Console for your data center (e.g. `https://api-console.zoho.in`) → **Self Client** → note the Client ID and Client Secret.
+2. Under **Generate Code**, use scope `ZohoSheet.dataAPI.READ`, then exchange the code once for a refresh token:
+   ```bash
+   curl -X POST "https://accounts.zoho.in/oauth/v2/token?grant_type=authorization_code&client_id=CLIENT_ID&client_secret=CLIENT_SECRET&code=CODE"
+   ```
+3. Set `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REFRESH_TOKEN` and `ZOHO_DATA_CENTER` (`in`, `com`, `eu`, …) in `backend/.env`. The Zoho account that generated the token must be able to open the workbook.
+4. Paste a link such as `https://sheet.zoho.in/sheet/open/RESOURCE_ID` into an event. For the Super Admin live feed set `ZOHO_LIVE_SHEET_URL` (and optionally `ZOHO_LIVE_SHEET_TAB`); it is read at most every 5 s (`ZOHO_LIVE_MIN_INTERVAL_MS`) because Zoho locks a workbook's API for 5 minutes when its per-minute limit is exceeded.
 
 ## Security decisions
 

@@ -11,3 +11,8 @@ google-service-account*.json
 *.pem
 *.key
 .DS_Store
+
+# Event attendee data (personal information): never commit
+data/
+analysis/.venv/
+analysis/output/

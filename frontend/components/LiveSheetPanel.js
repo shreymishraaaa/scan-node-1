@@ -51,8 +51,8 @@ export function LiveSheetPanel() {
   if (data && !data.configured) {
     return (
       <section className="card">
-        <h2 className="font-semibold">Live Google Sheet</h2>
-        <p className="mt-2 text-sm text-slate-500">Set <code>N8N_SHEET_DATA_URL</code> in <code>backend/.env</code> to show live sheet data from n8n.</p>
+        <h2 className="font-semibold">Live sheet</h2>
+        <p className="mt-2 text-sm text-slate-500">Set <code>ZOHO_LIVE_SHEET_URL</code> (Zoho Sheet), <code>GOOGLE_LIVE_SHEET_ID</code> (Google Sheet) or <code>N8N_SHEET_DATA_URL</code> in <code>backend/.env</code> to show live sheet data.</p>
       </section>
     );
   }
@@ -62,11 +62,11 @@ export function LiveSheetPanel() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 font-semibold">
-            Live Google Sheet
+            {data?.source === 'zoho' ? 'Live Zoho Sheet' : 'Live Google Sheet'}
             <span className={`inline-block h-2 w-2 rounded-full ${error ? 'bg-rose-500' : 'animate-pulse bg-emerald-500'}`} aria-hidden="true" />
           </h2>
           <p className="text-xs text-slate-500">
-            {data?.source === 'google' ? 'Via Google service account' : 'Via n8n'} · refreshes every {POLL_MS / 1000}s
+            {{ google: 'Via Google service account', zoho: 'Via Zoho Sheet API', n8n: 'Via n8n' }[data?.source] || 'Via n8n'} · refreshes every {POLL_MS / 1000}s
             {data?.fetchedAt && ` · updated ${new Date(data.fetchedAt).toLocaleTimeString()}`}
             {data?.rows && ` · ${data.rows.length} rows`}
           </p>

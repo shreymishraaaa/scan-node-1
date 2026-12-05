@@ -5,19 +5,38 @@ const {
   extractSpreadsheetId,
   formatSheetRange,
 } = require('./googleSheets.service');
+const { extractZohoResourceId, listZohoTabs, fetchZohoValues } = require('./zohoSheets.service');
 
-// Live sheet feed for the Super Admin dashboard. Two sources:
+// Live sheet feed for the Super Admin dashboard. Three sources:
+//  - "zoho":   read a Zoho Sheet workbook via the Zoho Sheet API (ZOHO_LIVE_SHEET_URL).
 //  - "google": read the sheet directly with the service account (GOOGLE_LIVE_SHEET_ID). Fast (~0.3-0.5s).
 //  - "n8n":    call the n8n webhook (N8N_SHEET_DATA_URL). Slower (~1.7s per read).
-// GOOGLE_LIVE_SHEET_ID wins when both are set.
+// Priority when several are set: ZOHO_LIVE_SHEET_URL, then GOOGLE_LIVE_SHEET_ID, then n8n.
 
 const FETCH_TIMEOUT_MS = 10_000;
 const MAX_ROWS = 2000;
 // Sheets API allows ~60 reads/min per service account; stay just under it.
 const GOOGLE_MIN_INTERVAL_MS = 1100;
 const N8N_MIN_INTERVAL_MS = 1500;
+// Zoho locks a document's API for 5 minutes when its per-minute limit is exceeded, so poll it gently.
+const ZOHO_MIN_INTERVAL_MS = Math.max(2000, Number(process.env.ZOHO_LIVE_MIN_INTERVAL_MS) || 5000);
+const MIN_INTERVAL_MS = { google: GOOGLE_MIN_INTERVAL_MS, n8n: N8N_MIN_INTERVAL_MS, zoho: ZOHO_MIN_INTERVAL_MS };
+
+let zohoTabCache = null;
 
 function getLiveSheetConfig() {
+  const zohoInput = process.env.ZOHO_LIVE_SHEET_URL?.trim();
+  if (zohoInput) {
+    const resourceId = extractZohoResourceId(zohoInput)
+      || (/^[A-Za-z0-9_-]{10,100}$/.test(zohoInput) ? zohoInput : null);
+    if (!resourceId) throw new AppError(500, 'ZOHO_LIVE_SHEET_URL is not a valid Zoho Sheet link');
+    return {
+      configured: true,
+      source: 'zoho',
+      resourceId,
+      tab: process.env.ZOHO_LIVE_SHEET_TAB?.trim() || '',
+    };
+  }
   const sheetInput = process.env.GOOGLE_LIVE_SHEET_ID?.trim();
   if (sheetInput) {
     return {
@@ -51,6 +70,23 @@ async function fetchFromGoogle({ spreadsheetId, tab }) {
   const keys = header.map((name, index) => String(name ?? '').trim() || `column_${index + 1}`);
   const rows = body.map((cells) => Object.fromEntries(keys.map((key, index) => [key, cells[index] ?? ''])));
   return finalize(rows, 'google');
+}
+
+async function fetchFromZoho({ resourceId, tab }) {
+  let worksheet = tab;
+  if (!worksheet) {
+    // No tab configured -> first worksheet (looked up once, not on every poll).
+    if (zohoTabCache?.resourceId !== resourceId) {
+      const tabs = await listZohoTabs(resourceId);
+      if (!tabs[0]) throw new AppError(400, 'Zoho Sheet has no worksheets');
+      zohoTabCache = { resourceId, tab: tabs[0] };
+    }
+    worksheet = zohoTabCache.tab;
+  }
+  const [header = [], ...body] = await fetchZohoValues(resourceId, worksheet);
+  const keys = header.map((name, index) => String(name ?? '').trim() || `column_${index + 1}`);
+  const rows = body.map((cells) => Object.fromEntries(keys.map((key, index) => [key, cells[index] ?? ''])));
+  return finalize(rows, 'zoho');
 }
 
 async function fetchFromN8n({ url }) {
@@ -95,11 +131,12 @@ async function fetchLiveSheetRows() {
   const config = getLiveSheetConfig();
   if (!config.configured) return { configured: false, rows: [], columns: [] };
 
-  const minInterval = config.source === 'google' ? GOOGLE_MIN_INTERVAL_MS : N8N_MIN_INTERVAL_MS;
+  const minInterval = MIN_INTERVAL_MS[config.source];
   if (cached && cached.source === config.source && Date.now() - cached.at < minInterval) return cached.result;
 
   if (!inFlight) {
-    const read = config.source === 'google' ? fetchFromGoogle(config) : fetchFromN8n(config);
+    const readers = { google: fetchFromGoogle, zoho: fetchFromZoho, n8n: fetchFromN8n };
+    const read = readers[config.source](config);
     inFlight = read
       .then((result) => {
         cached = { at: Date.now(), source: config.source, result };
@@ -107,7 +144,7 @@ async function fetchLiveSheetRows() {
       })
       .catch((error) => {
         // Rate-limited: keep serving the last good data instead of flashing an error.
-        if (cached && cached.source === config.source && /quota|rate/i.test(error.message)) return cached.result;
+        if (cached && cached.source === config.source && /quota|rate|limit/i.test(error.message)) return cached.result;
         throw error;
       })
       .finally(() => { inFlight = null; });

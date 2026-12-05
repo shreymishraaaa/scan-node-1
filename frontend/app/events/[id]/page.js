@@ -6,7 +6,9 @@ import { Protected } from '../../../components/Auth';
 import { Shell } from '../../../components/Shell';
 import { Empty, ErrorState, Loading } from '../../../components/States';
 import { GoogleSheetCard } from '../../../components/GoogleSheetCard';
+import { ZohoFormsCard } from '../../../components/ZohoFormsCard';
 import { EventAnalytics } from '../../../components/analytics/EventAnalytics';
+import { LeadershipAnalytics } from '../../../components/analytics/LeadershipAnalytics';
 import { api, downloadFile, jsonBody } from '../../../lib/api';
 
 const GUEST_PAGE_SIZE = 25;
@@ -195,6 +197,12 @@ function EventDetailContent() {
       </div>
 
       <GoogleSheetCard event={event} onRefresh={load} onNotice={setNotice} onError={setError} />
+
+      <ZohoFormsCard event={event} onGuestsChanged={load} />
+
+      {event.zohoFormsReportUrl && event.zohoCreatorReportUrl && (
+        <LeadershipAnalytics key={`${event.id}-${event.zohoFormsReportUrl}-${event.zohoCreatorReportUrl}`} eventId={event.id} eventName={event.name} />
+      )}
 
       <section className="card">
         <div className="flex flex-wrap items-start justify-between gap-3">

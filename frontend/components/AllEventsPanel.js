@@ -39,6 +39,23 @@ export function AllEventsPanel() {
   const [search, setSearch] = useState('');
   const [newEventId, setNewEventId] = useState('');
   const [banner, setBanner] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState('');
+  const [deletingId, setDeletingId] = useState('');
+
+  async function deleteEvent(event) {
+    setDeletingId(event.id);
+    try {
+      const { deleted } = await api(`/events/${event.id}`, { method: 'DELETE' });
+      setEvents((current) => (current || []).filter((item) => item.id !== event.id));
+      setBanner(`Deleted “${deleted.name}” (${deleted.deletedGuests} guest${deleted.deletedGuests === 1 ? '' : 's'}, ${deleted.deletedScans} scan${deleted.deletedScans === 1 ? '' : 's'} removed).`);
+      setError('');
+    } catch (caught) {
+      setError(caught.message);
+    } finally {
+      setDeletingId('');
+      setConfirmDeleteId('');
+    }
+  }
 
   const load = useCallback(async () => {
     try {
@@ -179,7 +196,7 @@ export function AllEventsPanel() {
                       <span className="text-emerald-700">Sheet linked</span>
                       {event.googleSheet.lastSyncedAt && <span className="block text-xs text-slate-500">Synced {new Date(event.googleSheet.lastSyncedAt).toLocaleString()}</span>}
                       <a
-                        href={`https://docs.google.com/spreadsheets/d/${event.googleSheet.spreadsheetId}/edit`}
+                        href={event.googleSheet.url || `https://docs.google.com/spreadsheets/d/${event.googleSheet.spreadsheetId}/edit`}
                         target="_blank"
                         rel="noreferrer"
                         className="block text-xs font-semibold text-brand hover:underline"
@@ -189,6 +206,28 @@ export function AllEventsPanel() {
                     </>
                   ) : (
                     <Link href={`/events/${event.id}`} className="text-slate-500 hover:text-brand">No sheet · link one</Link>
+                  )}
+                  {confirmDeleteId === event.id ? (
+                    <div className="mt-2 rounded-lg bg-rose-50 p-2 text-left text-xs text-rose-800 md:text-right" role="alert">
+                      <p>Delete “{event.name}” with {event.guestCount} guest{event.guestCount === 1 ? '' : 's'} and all scans? This cannot be undone.</p>
+                      <div className="mt-1.5 flex gap-2 md:justify-end">
+                        <button type="button" className="button-danger px-2 py-1 text-xs" onClick={() => deleteEvent(event)} disabled={deletingId === event.id}>
+                          {deletingId === event.id ? 'Deleting…' : 'Yes, delete'}
+                        </button>
+                        <button type="button" className="button-secondary px-2 py-1 text-xs" onClick={() => setConfirmDeleteId('')} disabled={deletingId === event.id}>
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="mt-1 block text-xs font-semibold text-rose-600 hover:underline md:ml-auto"
+                      onClick={() => setConfirmDeleteId(event.id)}
+                      aria-label={`Delete event ${event.name}`}
+                    >
+                      Delete event
+                    </button>
                   )}
                 </div>
               </li>

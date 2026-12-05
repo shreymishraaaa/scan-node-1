@@ -64,6 +64,7 @@ test('getSheetsIntegrationStatus reflects env config without exposing private ke
       configured: false,
       serviceAccountEmail: null,
       defaultSyncTab: 'ScanNode Check-ins',
+      zoho: getSheetsIntegrationStatus().zoho,
     });
 
     process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL = 'sheets@example.iam.gserviceaccount.com';

@@ -55,7 +55,7 @@ export function EventSheetOverview() {
                       )}
                     </span>
                     <a
-                      href={`https://docs.google.com/spreadsheets/d/${event.googleSheet.spreadsheetId}/edit`}
+                      href={event.googleSheet.url || `https://docs.google.com/spreadsheets/d/${event.googleSheet.spreadsheetId}/edit`}
                       target="_blank"
                       rel="noreferrer"
                       className="font-semibold text-brand hover:underline"

@@ -6,7 +6,9 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
-    "seed:super-admin": "node src/scripts/seedSuperAdmin.js"
+    "seed:super-admin": "node src/scripts/seedSuperAdmin.js",
+    "check:zoho": "node src/scripts/checkZoho.js",
+    "zoho:auth": "node src/scripts/zohoAuth.js"
   },
   "keywords": [
     "scannode",

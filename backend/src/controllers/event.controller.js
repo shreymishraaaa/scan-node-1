@@ -5,6 +5,7 @@ const {
   listEvents,
   getEventDetail,
   updateEvent,
+  deleteEvent,
   listGuests,
   listGuestsForExport,
   listAssignedVolunteers,
@@ -21,6 +22,33 @@ const {
   getEventSheetData,
   syncToGoogleSheet,
 } = require('../services/googleSheets.service');
+const zohoForms = require('../services/zohoForms.service');
+const zohoAnalytics = require('../services/leadershipAnalytics.service');
+
+// Public base URL of this API, used to build webhook URLs (set PUBLIC_API_URL when behind a proxy).
+const apiBaseUrl = (req) => process.env.PUBLIC_API_URL?.trim() || `${req.protocol}://${req.get('host')}/api`;
+
+const formsStatus = asyncHandler(async (req, res) => {
+  res.json(await zohoForms.getFormsStatus({ eventId: req.params.eventId, requester: req.user, apiBaseUrl: apiBaseUrl(req) }));
+});
+
+const formsEntries = asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(await zohoForms.listEntries({ eventId: req.params.eventId, requester: req.user }));
+});
+
+const formsImportCsv = asyncHandler(async (req, res) => {
+  res.json(await zohoForms.importEntriesCsv({ eventId: req.params.eventId, requester: req.user, file: req.file }));
+});
+
+const formsClear = asyncHandler(async (req, res) => {
+  res.json(await zohoForms.clearEntries({ eventId: req.params.eventId, requester: req.user }));
+});
+
+const leadershipAnalytics = asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(await zohoAnalytics.getLeadershipAnalyticsData({ eventId: req.params.eventId, requester: req.user }));
+});
 
 const create = asyncHandler(async (req, res) => {
   const event = await createEvent(req.body, req.user);
@@ -40,6 +68,10 @@ const detail = asyncHandler(async (req, res) => {
 const update = asyncHandler(async (req, res) => {
   const event = await updateEvent(req.params.eventId, req.body, req.user);
   res.json({ event });
+});
+
+const remove = asyncHandler(async (req, res) => {
+  res.json({ deleted: await deleteEvent(req.params.eventId, req.user) });
 });
 
 const guests = asyncHandler(async (req, res) => {
@@ -175,12 +207,18 @@ const syncSheet = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
+  formsStatus,
+  formsEntries,
+  formsImportCsv,
+  formsClear,
+  leadershipAnalytics,
   sheetData,
   checkSheet,
   create,
   list,
   detail,
   update,
+  remove,
   guests,
   exportGuestsCsv,
   importGuestCsv,

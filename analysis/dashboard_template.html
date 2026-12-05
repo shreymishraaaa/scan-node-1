@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leadership Circle – Event Analytics</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --ring: rgba(11,11,11,0.10);
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  --muted: #b5b5b5; --critical: #dc3c3d; --warning: #fbb315; --good: #0aac23;
+  --seq-0: #f3f8fe; --seq-1: #cce3fd; --seq-2: #9dc8f7; --seq-3: #6aabf1; --seq-4: #338ced; --seq-5: #2370cd; --seq-6: #1757ac; --seq-7: #0e3d7e;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10);
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+    --muted: #5a5a5a; --seq-0: #1e2733;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10);
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+  --muted: #5a5a5a; --seq-0: #1e2733;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+.viz-root { background: var(--page); color: var(--text-primary); min-height: 100vh; padding: 24px; }
+.wrap { max-width: 1280px; margin: 0 auto; }
+h1 { font-size: 24px; margin: 0; }
+h2 { font-size: 18px; margin: 32px 0 4px; }
+h3 { font-size: 14px; margin: 0; }
+.sub { color: var(--text-secondary); font-size: 13px; margin: 4px 0 0; }
+.note { background: var(--surface-1); border: 1px solid var(--ring); border-left: 4px solid var(--warning); border-radius: 8px; padding: 10px 14px; font-size: 13px; margin-top: 12px; }
+.note strong { font-weight: 600; }
+nav.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 20px 0 0; position: sticky; top: 0; background: var(--page); padding: 8px 0; z-index: 5; }
+nav.tabs a { padding: 6px 12px; border-radius: 8px; font-size: 13px; color: var(--text-secondary); text-decoration: none; }
+nav.tabs a:hover { background: var(--ring); color: var(--text-primary); }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; background: var(--surface-1); border: 1px solid var(--ring); border-radius: 12px; padding: 12px; margin-top: 8px; }
+.filters label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--text-secondary); }
+.filters select, .filters input, .tbl-tools input, .tbl-tools select { font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--axis); background: var(--surface-1); color: var(--text-primary); max-width: 220px; }
+button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--axis); background: var(--surface-1); color: var(--text-primary); cursor: pointer; }
+button:hover { background: var(--ring); }
+.active-filters { font-size: 12px; color: var(--text-secondary); margin-top: 6px; min-height: 16px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin-top: 12px; }
+.kpi { background: var(--surface-1); border: 1px solid var(--ring); border-radius: 12px; padding: 14px; }
+.kpi .label { font-size: 12px; color: var(--text-secondary); }
+.kpi .value { font-size: 26px; font-weight: 650; margin-top: 4px; }
+.kpi .how { font-size: 11px; color: var(--text-secondary); margin-top: 6px; line-height: 1.35; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 16px; margin-top: 12px; }
+@media (max-width: 640px) { .grid { grid-template-columns: 1fr; } .viz-root { padding: 12px; } }
+.card { background: var(--surface-1); border: 1px solid var(--ring); border-radius: 12px; padding: 16px; min-width: 0; }
+.card .head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.card .toggle { font-size: 12px; padding: 3px 8px; }
+.chart { margin-top: 10px; position: relative; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart svg text { fill: var(--text-secondary); font-size: 11px; font-family: inherit; }
+.chart svg text.val { fill: var(--text-primary); font-size: 11px; }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--text-secondary); margin-top: 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.legend i.line { height: 2px; width: 14px; border-radius: 1px; }
+.mark { transition: opacity .1s; cursor: default; }
+.mark:hover, .mark:focus { opacity: .75; outline: none; }
+#tip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--ring); box-shadow: 0 4px 16px rgba(0,0,0,.12); border-radius: 8px; padding: 8px 10px; font-size: 12px; z-index: 50; display: none; max-width: 280px; }
+#tip .t { color: var(--text-secondary); margin-bottom: 4px; }
+#tip .row { display: flex; align-items: center; gap: 6px; }
+#tip .row b { font-weight: 650; }
+#tip .key { width: 12px; height: 2px; display: inline-block; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { color: var(--text-secondary); font-weight: 500; position: sticky; top: 0; background: var(--surface-1); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.tbl-wrap { max-height: 420px; overflow: auto; margin-top: 10px; border: 1px solid var(--grid); border-radius: 8px; }
+.tbl-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.count { font-size: 12px; color: var(--text-secondary); }
+.status { display: inline-flex; align-items: center; gap: 4px; }
+.status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.status.good::before { background: var(--good); } .status.bad::before { background: var(--critical); } .status.warn::before { background: var(--warning); }
+.qa { counter-reset: q; display: grid; gap: 8px; margin-top: 12px; }
+.qa div { background: var(--surface-1); border: 1px solid var(--ring); border-radius: 10px; padding: 10px 14px; font-size: 13px; }
+.qa div b { display: block; font-weight: 600; margin-bottom: 2px; }
+.qa div span { color: var(--text-secondary); font-size: 12px; }
+ul.findings { margin: 8px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.5; }
+.empty { color: var(--text-secondary); font-size: 13px; padding: 24px 0; text-align: center; }
+</style>
+</head>
+<body>
+<div class="viz-root"><div class="wrap">
+  <header>
+    <h1>Leadership Circle – Event Analytics</h1>
+    <p class="sub" id="meta"></p>
+    <div class="note" id="caveat"></div>
+  </header>
+
+  <nav class="tabs" aria-label="Sections">
+    <a href="#overview">1 · Overview</a><a href="#finance">2 · Financial</a><a href="#attendance">3 · Attendance</a>
+    <a href="#geo">4 · Geography</a><a href="#ops">Accommodation &amp; check-in desk</a><a href="#records">5 · Member records</a>
+    <a href="#report">Final report</a><a href="#definitions">Definitions &amp; data quality</a>
+    <button id="themeBtn" type="button" style="margin-left:auto">Toggle dark mode</button>
+  </nav>
+
+  <section class="filters" aria-label="Filters">
+    <label>Registered from<input type="date" id="fFrom"></label>
+    <label>Registered to<input type="date" id="fTo"></label>
+    <label>Designation<select id="fDesig"></select></label>
+    <label>Organisation<select id="fOrg"></select></label>
+    <label>City<select id="fCity"></select></label>
+    <label>Payment status<select id="fStatus"></select></label>
+    <label>Payment mode<select id="fMode"></select></label>
+    <label>Event day<select id="fDay"></select></label>
+    <button id="fReset" type="button">Reset filters</button>
+  </section>
+  <div class="active-filters" id="activeFilters"></div>
+
+  <section id="overview"><h2>Dashboard 1 · Event overview</h2><div class="kpis" id="kpiOverview"></div></section>
+
+  <section id="finance">
+    <h2>Dashboard 2 · Financial analytics</h2>
+    <p class="sub">Collected = Payment Amount with status <b>Completed</b> only. VOIDED and “Processing not needed” amounts are never counted as revenue.</p>
+    <div class="kpis" id="kpiFinance"></div>
+    <div class="grid" id="gridFinance"></div>
+  </section>
+
+  <section id="attendance">
+    <h2>Dashboard 3 · Attendance analytics</h2>
+    <div class="kpis" id="kpiAttendance"></div>
+    <div class="grid" id="gridAttendance"></div>
+  </section>
+
+  <section id="geo"><h2>Dashboard 4 · Geographic analytics</h2><div class="grid" id="gridGeo"></div></section>
+
+  <section id="ops"><h2>Accommodation, verification &amp; welcome kits</h2><div class="kpis" id="kpiOps"></div><div class="grid" id="gridOps"></div></section>
+
+  <section id="records">
+    <h2>Dashboard 5 · Detailed member records</h2>
+    <div class="card">
+      <div class="tbl-tools">
+        <select id="tblPick" aria-label="Choose list"></select>
+        <input id="tblSearch" type="search" placeholder="Search name, email, phone, organisation…" aria-label="Search records">
+        <button id="tblCsv" type="button">Export CSV</button>
+        <span class="count" id="tblCount"></span>
+      </div>
+      <div class="tbl-wrap"><table id="tbl"></table></div>
+    </div>
+  </section>
+
+  <section id="report"><h2>Final business intelligence report</h2><p class="sub">Answers use the full dataset (filters do not apply), as of the data snapshot.</p><div class="qa" id="qa"></div>
+    <div class="grid" id="gridFindings"></div></section>
+
+  <section id="definitions"><h2>KPI definitions &amp; data quality</h2><div class="grid" id="gridDefs"></div></section>
+</div></div>
+<div id="tip" role="tooltip"></div>
+
+<script id="data" type="application/json">__DATA__</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const DAYS = D.event_days;
+const css = (v) => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(v).trim();
+const SERIES = ["--s1", "--s2", "--s3", "--s4", "--s5", "--s6", "--s7", "--s8"];
+const inr = (n) => n == null || isNaN(n) ? "—" : "₹" + Math.round(n).toLocaleString("en-IN");
+const num = (n) => n == null || isNaN(n) ? "—" : Math.round(n).toLocaleString("en-IN");
+const pct = (n) => n == null || isNaN(n) || !isFinite(n) ? "—" : (n * 100).toFixed(1) + "%";
+const sum = (arr, f) => arr.reduce((a, r) => a + (Number(f(r)) || 0), 0);
+const el = (tag, attrs = {}, text) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text != null) e.textContent = text; return e; };
+const svgEl = (tag, attrs = {}, text) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text != null) e.textContent = text; return e; };
+const groupBy = (arr, key) => { const m = new Map(); for (const r of arr) { const k = typeof key === "function" ? key(r) : r[key]; const kk = k == null || k === "" ? "(not given)" : String(k); if (!m.has(kk)) m.set(kk, []); m.get(kk).push(r); } return m; };
+const memberById = new Map(D.members.map((m) => [m.reg_id, m]));
+
+// ------------------------------------------------------------------ tooltip
+const tip = document.getElementById("tip");
+function showTip(evt, title, rows) {
+  tip.replaceChildren(el("div", { class: "t" }, title));
+  for (const r of rows) {
+    const row = el("div", { class: "row" });
+    if (r.color) { const k = el("span", { class: "key" }); k.style.background = r.color; row.append(k); }
+    row.append(el("b", {}, r.value), document.createTextNode(" " + (r.label || "")));
+    tip.append(row);
+  }
+  tip.style.display = "block";
+  const x = evt.clientX ?? (evt.target.getBoundingClientRect().left + 10), y = evt.clientY ?? evt.target.getBoundingClientRect().top;
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(window.innerWidth - w - 8, x + 14) + "px";
+  tip.style.top = Math.max(8, y - h - 10) + "px";
+}
+const hideTip = () => { tip.style.display = "none"; };
+function bindTip(node, title, rows) {
+  node.setAttribute("tabindex", "0");
+  node.classList.add("mark");
+  node.addEventListener("pointermove", (e) => showTip(e, title, rows));
+  node.addEventListener("focus", (e) => showTip(e, title, rows));
+  node.addEventListener("pointerleave", hideTip);
+  node.addEventListener("blur", hideTip);
+}
+
+// ------------------------------------------------------------------ chart card with table toggle
+function card(grid, title, sub, draw, tableRows, cols) {
+  const c = el("div", { class: "card" });
+  const head = el("div", { class: "head" });
+  const t = el("div"); t.append(el("h3", {}, title)); if (sub) t.append(el("p", { class: "sub" }, sub));
+  const btn = el("button", { class: "toggle", type: "button" }, "Table");
+  head.append(t, btn); c.append(head);
+  const body = el("div", { class: "chart" }); c.append(body);
+  let tableMode = false;
+  const render = () => {
+    body.replaceChildren();
+    if (tableMode) body.append(miniTable(tableRows, cols)); else draw(body);
+    btn.textContent = tableMode ? "Chart" : "Table";
+  };
+  btn.addEventListener("click", () => { tableMode = !tableMode; render(); });
+  render();
+  grid.append(c);
+}
+function miniTable(rows, cols) {
+  if (!rows.length) return el("div", { class: "empty" }, "No data for the current filters.");
+  const wrap = el("div", { class: "tbl-wrap" }); const t = el("table"); const tr = el("tr");
+  for (const [label, , isNum] of cols) tr.append(el("th", { class: isNum ? "num" : "" }, label));
+  t.append(tr);
+  for (const r of rows) { const row = el("tr"); for (const [, f, isNum] of cols) row.append(el("td", { class: isNum ? "num" : "" }, f(r))); t.append(row); }
+  wrap.append(t); return wrap;
+}
+function legend(items, line = false) {
+  const lg = el("div", { class: "legend" });
+  for (const it of items) { const s = el("span"); const i = el("i", { class: line ? "line" : "" }); i.style.background = it.color; s.append(i, document.createTextNode(it.name)); lg.append(s); }
+  return lg;
+}
+function empty(container) { container.append(el("div", { class: "empty" }, "No data for the current filters.")); }
+
+// Horizontal bars: categories x series (grouped or stacked). One axis, thin bars, value labels at ends.
+function hbar(container, { cats, series, stacked = false, fmt = num, maxCats = 12 }) {
+  cats = cats.slice(0, maxCats);
+  if (!cats.length) return empty(container);
+  const W = 560, labelW = 170, rowGap = 10, barH = 16;
+  const per = stacked ? barH : series.length * (barH + 2) - 2;
+  const H = cats.length * (per + rowGap) + 22;
+  const totals = cats.map((_, i) => stacked ? series.reduce((a, s) => a + (s.values[i] || 0), 0) : Math.max(...series.map((s) => s.values[i] || 0)));
+  const max = Math.max(1, ...totals);
+  const plotW = W - labelW - 60;
+  const x = (v) => (v / max) * plotW;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": series.map((s) => s.name).join(", ") });
+  svg.append(svgEl("line", { x1: labelW, x2: labelW, y1: 0, y2: H - 20, stroke: css("--axis") }));
+  cats.forEach((cat, i) => {
+    const y0 = i * (per + rowGap) + 4;
+    const lbl = cat.length > 26 ? cat.slice(0, 25) + "…" : cat;
+    const tl = svgEl("text", { x: labelW - 8, y: y0 + per / 2 + 4, "text-anchor": "end" }, lbl); tl.append(svgEl("title", {}, cat)); svg.append(tl);
+    let acc = 0;
+    series.forEach((s, si) => {
+      const v = s.values[i] || 0; if (!v && stacked) return;
+      const w = Math.max(v ? 2 : 0, x(v) - (stacked ? 2 : 0));
+      const bx = labelW + (stacked ? x(acc) : 0), by = stacked ? y0 : y0 + si * (barH + 2);
+      const r = svgEl("rect", { x: bx, y: by, width: w, height: barH, rx: 4, fill: s.color });
+      bindTip(r, cat, series.map((ss) => ({ color: ss.color, value: fmt(ss.values[i] || 0), label: ss.name })));
+      svg.append(r);
+      if (!stacked) svg.append(svgEl("text", { class: "val", x: bx + w + 6, y: by + barH - 4 }, fmt(v)));
+      acc += v;
+    });
+    if (stacked) svg.append(svgEl("text", { class: "val", x: labelW + x(totals[i]) + 6, y: y0 + barH - 4 }, fmt(totals[i])));
+  });
+  container.append(svg);
+  if (series.length > 1) container.append(legend(series));
+}
+
+// Vertical columns over an ordered axis (days, statuses).
+function vbar(container, { cats, series, stacked = false, fmt = num }) {
+  if (!cats.length) return empty(container);
+  const W = 560, H = 240, padL = 48, padB = 40, padT = 18;
+  const plotH = H - padB - padT, plotW = W - padL - 8;
+  const totals = cats.map((_, i) => stacked ? series.reduce((a, s) => a + (s.values[i] || 0), 0) : Math.max(...series.map((s) => s.values[i] || 0)));
+  const max = niceMax(Math.max(1, ...totals));
+  const band = plotW / cats.length;
+  const groupW = Math.min(stacked ? 24 : series.length * 26, band * 0.7);
+  const bw = stacked ? groupW : (groupW - (series.length - 1) * 2) / series.length;
+  const y = (v) => padT + plotH - (v / max) * plotH;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img" });
+  for (let t = 0; t <= 4; t++) {
+    const v = (max / 4) * t, yy = y(v);
+    svg.append(svgEl("line", { x1: padL, x2: W - 8, y1: yy, y2: yy, stroke: t === 0 ? css("--axis") : css("--grid") }));
+    svg.append(svgEl("text", { x: padL - 6, y: yy + 4, "text-anchor": "end" }, fmt(v)));
+  }
+  cats.forEach((cat, i) => {
+    const cx = padL + band * i + band / 2;
+    const lines = String(cat).split("\n");
+    lines.forEach((ln, li) => svg.append(svgEl("text", { x: cx, y: H - padB + 16 + li * 13, "text-anchor": "middle" }, ln)));
+    let acc = 0;
+    series.forEach((s, si) => {
+      const v = s.values[i] || 0;
+      const top = y(acc + v), bottom = y(acc);
+      const h = Math.max(0, bottom - top - (stacked && acc > 0 ? 2 : 0));
+      const bx = stacked ? cx - bw / 2 : cx - groupW / 2 + si * (bw + 2);
+      if (v > 0) {
+        const r = svgEl("rect", { x: bx, y: top, width: bw, height: Math.max(h, 1), rx: 4, fill: s.color });
+        bindTip(r, String(cat).replace("\n", " "), series.map((ss) => ({ color: ss.color, value: fmt(ss.values[i] || 0), label: ss.name })));
+        svg.append(r);
+      }
+      if (!stacked && series.length <= 2) svg.append(svgEl("text", { class: "val", x: bx + bw / 2, y: top - 4, "text-anchor": "middle" }, fmt(v)));
+      if (stacked) acc += v;
+    });
+    if (stacked) svg.append(svgEl("text", { class: "val", x: cx, y: y(totals[i]) - 4, "text-anchor": "middle" }, fmt(totals[i])));
+  });
+  container.append(svg);
+  if (series.length > 1) container.append(legend(series));
+}
+function niceMax(v) { const p = Math.pow(10, Math.floor(Math.log10(v))); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 3 ? 3 : n <= 4 ? 4 : n <= 6 ? 6 : n <= 8 ? 8 : 10) * p; }
+
+// Line chart over dates with crosshair; one y-axis.
+function line(container, { xs, series, fmt = num }) {
+  if (!xs.length) return empty(container);
+  const W = 560, H = 230, padL = 56, padB = 34, padT = 12, padR = 12;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const max = niceMax(Math.max(1, ...series.flatMap((s) => s.values)));
+  const x = (i) => padL + (xs.length === 1 ? plotW / 2 : (i / (xs.length - 1)) * plotW);
+  const y = (v) => padT + plotH - (v / max) * plotH;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img" });
+  for (let t = 0; t <= 4; t++) { const v = (max / 4) * t; svg.append(svgEl("line", { x1: padL, x2: W - padR, y1: y(v), y2: y(v), stroke: t ? css("--grid") : css("--axis") })); svg.append(svgEl("text", { x: padL - 6, y: y(v) + 4, "text-anchor": "end" }, fmt(v))); }
+  const step = Math.max(1, Math.ceil(xs.length / 7));
+  xs.forEach((d, i) => { if ((i % step === 0 && xs.length - 1 - i >= step / 2) || i === xs.length - 1) svg.append(svgEl("text", { x: x(i), y: H - 12, "text-anchor": "middle" }, d.slice(5))); });
+  series.forEach((s) => {
+    svg.append(svgEl("path", { d: s.values.map((v, i) => `${i ? "L" : "M"}${x(i)},${y(v)}`).join(""), fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    const li = s.values.length - 1;
+    svg.append(svgEl("circle", { cx: x(li), cy: y(s.values[li]), r: 4, fill: s.color, stroke: css("--surface-1"), "stroke-width": 2 }));
+  });
+  const cross = svgEl("line", { y1: padT, y2: padT + plotH, stroke: css("--axis"), visibility: "hidden" });
+  svg.append(cross);
+  const hit = svgEl("rect", { x: padL, y: padT, width: plotW, height: plotH, fill: "transparent", tabindex: 0 });
+  const at = (clientX) => { const b = svg.getBoundingClientRect(); const px = ((clientX - b.left) / b.width) * W; return Math.max(0, Math.min(xs.length - 1, Math.round(((px - padL) / plotW) * (xs.length - 1)))); };
+  hit.addEventListener("pointermove", (e) => { const i = at(e.clientX); cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible"); showTip(e, xs[i], series.map((s) => ({ color: s.color, value: fmt(s.values[i]), label: s.name }))); });
+  hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
+  svg.append(hit);
+  container.append(svg);
+  if (series.length > 1) container.append(legend(series, true));
+}
+
+// Donut for a part-to-whole with few parts (<= 5), always with legend + values.
+function donut(container, { slices, fmt = num, center }) {
+  const total = slices.reduce((a, s) => a + s.value, 0);
+  if (!total) return empty(container);
+  const W = 560, H = 210, cx = 110, cy = 105, R = 90, r = 58;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img" });
+  let a0 = -Math.PI / 2;
+  const gap = slices.filter((s) => s.value > 0).length > 1 ? 0.02 : 0;
+  slices.forEach((s) => {
+    if (!s.value) return;
+    const a1 = a0 + (s.value / total) * Math.PI * 2;
+    const large = a1 - a0 - gap > Math.PI ? 1 : 0;
+    const p = (ang, rad) => `${cx + rad * Math.cos(ang)},${cy + rad * Math.sin(ang)}`;
+    const s0 = a0 + gap / 2, s1 = Math.max(s0 + 0.001, a1 - gap / 2);
+    const d = s.value === total ? `M${cx},${cy - R}A${R},${R} 0 1 1 ${cx - 0.01},${cy - R}L${cx - 0.01},${cy - r}A${r},${r} 0 1 0 ${cx},${cy - r}Z`
+      : `M${p(s0, R)}A${R},${R} 0 ${large} 1 ${p(s1, R)}L${p(s1, r)}A${r},${r} 0 ${large} 0 ${p(s0, r)}Z`;
+    const path = svgEl("path", { d, fill: s.color });
+    bindTip(path, s.name, [{ color: s.color, value: fmt(s.value), label: pct(s.value / total) }]);
+    svg.append(path); a0 = a1;
+  });
+  if (center) { svg.append(svgEl("text", { x: cx, y: cy - 2, "text-anchor": "middle", class: "val", style: "font-size:18px;font-weight:650" }, center[0])); svg.append(svgEl("text", { x: cx, y: cy + 16, "text-anchor": "middle" }, center[1])); }
+  slices.forEach((s, i) => {
+    const yy = 40 + i * 30;
+    svg.append(svgEl("rect", { x: 240, y: yy - 9, width: 10, height: 10, rx: 2, fill: s.color }));
+    svg.append(svgEl("text", { x: 258, y: yy, class: "val" }, `${s.name}`));
+    svg.append(svgEl("text", { x: 258, y: yy + 14 }, `${fmt(s.value)} · ${pct(s.value / total)}`));
+  });
+  container.append(svg);
+}
+
+// Heatmap rows x cols with a single-hue sequential ramp.
+function heatmap(container, { rows, cols, value, fmt = num, rowLabel = (r) => r }) {
+  if (!rows.length || !cols.length) return empty(container);
+  const cell = 34, labelW = 150, W = labelW + cols.length * (cell + 2) + 10, H = rows.length * (cell + 2) + 34;
+  const max = Math.max(1, ...rows.flatMap((r) => cols.map((c) => value(r, c))));
+  const ramp = ["--seq-1", "--seq-2", "--seq-3", "--seq-4", "--seq-5", "--seq-6", "--seq-7"];
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", style: `max-width:${W}px` });
+  cols.forEach((c, j) => svg.append(svgEl("text", { x: labelW + j * (cell + 2) + cell / 2, y: 12, "text-anchor": "middle" }, c)));
+  rows.forEach((r, i) => {
+    svg.append(svgEl("text", { x: labelW - 8, y: 20 + i * (cell + 2) + cell / 2 + 4, "text-anchor": "end" }, rowLabel(r)));
+    cols.forEach((c, j) => {
+      const v = value(r, c);
+      const fill = v ? css(ramp[Math.min(ramp.length - 1, Math.floor((v / max) * (ramp.length - 1) + 0.0001))]) : css("--seq-0");
+      const rect = svgEl("rect", { x: labelW + j * (cell + 2), y: 20 + i * (cell + 2), width: cell, height: cell, rx: 3, fill });
+      bindTip(rect, `${rowLabel(r)} · ${c}`, [{ value: fmt(v), label: "check-ins" }]);
+      svg.append(rect);
+      if (v) svg.append(svgEl("text", { x: labelW + j * (cell + 2) + cell / 2, y: 20 + i * (cell + 2) + cell / 2 + 4, "text-anchor": "middle", style: `fill:${v / max > 0.45 ? "#ffffff" : css("--text-primary")};pointer-events:none` }, fmt(v)));
+    });
+  });
+  container.append(svg);
+}
+
+// ------------------------------------------------------------------ filters
+const F = {};
+const opts = (id, values, allLabel) => { const s = document.getElementById(id); s.replaceChildren(el("option", { value: "" }, allLabel)); for (const v of values) s.append(el("option", { value: v }, v)); s.addEventListener("change", render); };
+const uniq = (arr) => [...new Set(arr.filter((v) => v != null && v !== ""))].sort((a, b) => String(a).localeCompare(String(b)));
+function setupFilters() {
+  const dates = D.members.map((m) => m.registered_date).sort();
+  const from = document.getElementById("fFrom"), to = document.getElementById("fTo");
+  from.min = to.min = dates[0]; from.max = to.max = dates[dates.length - 1];
+  from.addEventListener("change", render); to.addEventListener("change", render);
+  opts("fDesig", uniq(D.members.map((m) => m.designation)), "All designations");
+  opts("fOrg", uniq(D.members.map((m) => m.org_std)), "All organisations");
+  opts("fCity", uniq(D.members.map((m) => m.city)).concat(["(not determinable)"]), "All cities");
+  opts("fStatus", uniq(D.members.map((m) => m.payment_status)), "All statuses");
+  opts("fMode", uniq(D.members.map((m) => m.payment_mode)).concat(["(none)"]), "All modes");
+  const day = document.getElementById("fDay"); day.replaceChildren(el("option", { value: "" }, "All days"));
+  for (const [k, v] of Object.entries(DAYS)) day.append(el("option", { value: k }, v.label));
+  day.addEventListener("change", render);
+  document.getElementById("fReset").addEventListener("click", () => { document.querySelectorAll(".filters select, .filters input").forEach((n) => (n.value = "")); render(); });
+}
+function readFilters() {
+  const v = (id) => document.getElementById(id).value;
+  Object.assign(F, { from: v("fFrom"), to: v("fTo"), desig: v("fDesig"), org: v("fOrg"), city: v("fCity"), status: v("fStatus"), mode: v("fMode"), day: v("fDay") });
+}
+function memberPasses(m) {
+  if (F.from && m.registered_date < F.from) return false;
+  if (F.to && m.registered_date > F.to) return false;
+  if (F.desig && m.designation !== F.desig) return false;
+  if (F.org && m.org_std !== F.org) return false;
+  if (F.city && (m.city || "(not determinable)") !== F.city) return false;
+  if (F.status && m.payment_status !== F.status) return false;
+  if (F.mode && (m.payment_mode || "(none)") !== F.mode) return false;
+  if (F.day && !(m.days || []).includes(Number(F.day))) return false;
+  return true;
+}
+// Check-ins: matched ones follow their registration's attributes; unregistered ones use their own.
+function checkinPasses(c) {
+  if (F.day && String(c.event_day) !== F.day) return false;
+  if (c.reg_id) { const m = memberById.get(c.reg_id); return m ? memberPassesExceptDay(m) : false; }
+  if (F.from || F.to || F.status || F.mode) return false;
+  if (F.desig && c.designation !== F.desig) return false;
+  if (F.org && c.org !== F.org) return false;
+  if (F.city && (c.city || "(not determinable)") !== F.city) return false;
+  return true;
+}
+function memberPassesExceptDay(m) { const d = F.day; F.day = ""; const ok = memberPasses(m); F.day = d; return ok; }
+
+// ------------------------------------------------------------------ KPI tiles
+function kpis(id, items) {
+  const box = document.getElementById(id); box.replaceChildren();
+  for (const [label, value, how] of items) { const k = el("div", { class: "kpi" }); k.append(el("div", { class: "label" }, label), el("div", { class: "value" }, value)); if (how) k.append(el("div", { class: "how" }, how)); box.append(k); }
+}
+
+// ------------------------------------------------------------------ render
+function render() {
+  readFilters();
+  const M = D.members.filter(memberPasses);
+  const C = D.checkins.filter((c) => c.record_status === "valid check-in" && checkinPasses(c));
+  const U = D.unregistered.filter(checkinPasses);
+  const active = Object.entries({ "Registered from": F.from, "to": F.to, Designation: F.desig, Organisation: F.org, City: F.city, Status: F.status, Mode: F.mode, Day: F.day && DAYS[F.day].label }).filter(([, v]) => v);
+  document.getElementById("activeFilters").textContent = active.length ? "Filtered: " + active.map(([k, v]) => `${k} ${v}`).join(" · ") + ` — ${M.length} of ${D.members.length} registrations` : `Showing all ${D.members.length} registrations and ${D.checkins.length} check-in records.`;
+
+  const attended = M.filter((m) => m.attended).length;
+  const collected = sum(M, (m) => m.valid_collected), expected = sum(M, (m) => m.expected_payable);
+  kpis("kpiOverview", [
+    ["Total registrations", num(M.length), "Zoho Forms records (no duplicates by email/phone)"],
+    ["Total unique visitors", num(attended + U.length), "Registered attendees + unregistered visitors, one per person"],
+    ["Total attendance (registered)", num(attended), "Registrations with ≥1 valid check-in, 3–6 Dec"],
+    ["Absent members", num(M.length - attended), "Registered, no valid check-in yet (provisional)"],
+    ["Attendance percentage", pct(M.length ? attended / M.length : null), "Registered attended ÷ registrations"],
+    ["Total revenue collected", inr(collected), "Payment Amount where status = Completed"],
+  ]);
+
+  // ---------------- finance
+  kpis("kpiFinance", [
+    ["Expected revenue", inr(expected), "Σ Total Fee (amount the form computed as due)"],
+    ["Actual revenue collected", inr(collected), "Σ Payment Amount, Completed only"],
+    ["Outstanding amount", inr(sum(M, (m) => m.outstanding)), "Σ max(Expected − Collected, 0)"],
+    ["Total discounts", inr(sum(M, (m) => m.discount)), "Σ Discount field (registration fee only)"],
+    ["Completed payments", num(M.filter((m) => m.payment_status === "Completed").length), "Payment Status = Completed"],
+    ["Voided payments", num(M.filter((m) => m.payment_status === "VOIDED").length), "Not counted as collected"],
+    ["Recorded but not valid", inr(sum(M, (m) => m.recorded_not_valid)), "Amounts under VOIDED / Processing not needed"],
+    ["Collection rate", pct(expected ? collected / expected : null), "Collected ÷ Expected"],
+  ]);
+  const gF = document.getElementById("gridFinance"); gF.replaceChildren();
+  const byStatus = [...groupBy(M, "payment_status")].map(([k, rows]) => ({ k, n: rows.length, recorded: sum(rows, (r) => r.payment_amount), counted: sum(rows, (r) => r.valid_collected) })).sort((a, b) => b.n - a.n);
+  card(gF, "Revenue by payment status", "Amount recorded on the form vs amount counted as collected", (c) => hbar(c, { cats: byStatus.map((s) => s.k), series: [{ name: "Recorded payment amount", color: css("--s2"), values: byStatus.map((s) => s.recorded) }, { name: "Counted as collected", color: css("--s1"), values: byStatus.map((s) => s.counted) }], fmt: inr }),
+    byStatus, [["Status", (r) => r.k], ["Registrations", (r) => num(r.n), 1], ["Share", (r) => pct(r.n / M.length), 1], ["Recorded", (r) => inr(r.recorded), 1], ["Collected", (r) => inr(r.counted), 1]]);
+  const byMode = [...groupBy(M, (m) => m.payment_mode || "(none – no payment processed)")].map(([k, rows]) => ({ k, n: rows.length, collected: sum(rows, (r) => r.valid_collected) })).sort((a, b) => b.collected - a.collected);
+  card(gF, "Revenue by payment mode", "“live” = online payment gateway; blank = no payment processed", (c) => hbar(c, { cats: byMode.map((s) => s.k), series: [{ name: "Collected", color: css("--s1"), values: byMode.map((s) => s.collected) }], fmt: inr }),
+    byMode, [["Mode", (r) => r.k], ["Registrations", (r) => num(r.n), 1], ["Collected", (r) => inr(r.collected), 1]]);
+  const byCoupon = [...groupBy(M, "coupon_label")].map(([k, rows]) => ({ k, n: rows.length, disc: sum(rows, (r) => r.discount), exp: sum(rows, (r) => r.expected_payable), col: sum(rows, (r) => r.valid_collected), due: rows.filter((r) => r.expected_payable > 0).length, done: rows.filter((r) => r.payment_status === "Completed").length, att: rows.filter((r) => r.attended).length })).sort((a, b) => b.n - a.n);
+  card(gF, "Coupon code usage", "Registrations per coupon", (c) => hbar(c, { cats: byCoupon.map((s) => s.k), series: [{ name: "Registrations", color: css("--s1"), values: byCoupon.map((s) => s.n) }] }),
+    byCoupon, [["Coupon", (r) => r.k], ["Regs", (r) => num(r.n), 1], ["Total discount", (r) => inr(r.disc), 1], ["Avg discount", (r) => inr(r.disc / r.n), 1], ["Expected", (r) => inr(r.exp), 1], ["Collected", (r) => inr(r.col), 1], ["Paid / due", (r) => r.due ? `${r.done}/${r.due} (${pct(r.done / r.due)})` : "nothing due", 1], ["Attended", (r) => `${r.att} (${pct(r.att / r.n)})`, 1]]);
+  const byFee = [...groupBy(M, "fee_type")].map(([k, rows]) => ({ k, n: rows.length, exp: sum(rows, (r) => r.expected_payable), col: sum(rows, (r) => r.valid_collected) })).sort((a, b) => b.exp - a.exp);
+  card(gF, "Expected vs actual revenue", "By fee type: registration fee only, or registration + accommodation", (c) => hbar(c, { cats: byFee.map((s) => s.k), series: [{ name: "Expected", color: css("--s2"), values: byFee.map((s) => s.exp) }, { name: "Collected", color: css("--s1"), values: byFee.map((s) => s.col) }], fmt: inr }),
+    byFee, [["Fee type", (r) => r.k], ["Registrations", (r) => num(r.n), 1], ["Expected", (r) => inr(r.exp), 1], ["Collected", (r) => inr(r.col), 1], ["Gap", (r) => inr(r.exp - r.col), 1]]);
+  const dates = uniq(M.map((m) => m.registered_date));
+  const daily = dates.map((d) => { const rows = M.filter((m) => m.registered_date === d); return { d, n: rows.length, col: sum(rows, (r) => r.valid_collected) }; });
+  let cum = 0; daily.forEach((r) => { cum += r.col; r.cum = cum; });
+  card(gF, "Daily revenue trend", "Revenue collected by registration date (cumulative)", (c) => line(c, { xs: daily.map((r) => r.d), series: [{ name: "Cumulative collected", color: css("--s1"), values: daily.map((r) => r.cum) }, { name: "Collected that day", color: css("--s2"), values: daily.map((r) => r.col) }], fmt: inr }),
+    daily, [["Date", (r) => r.d], ["Registrations", (r) => num(r.n), 1], ["Collected", (r) => inr(r.col), 1], ["Cumulative", (r) => inr(r.cum), 1]]);
+  const recon = [["Fully paid", "--s1"], ["No payment required", "--s3"], ["Not paid (amount due)", "--s8"], ["Partially paid", "--s4"], ["Overpaid", "--s7"]].map(([k, v]) => ({ k, color: css(v), rows: M.filter((m) => m.reconciliation === k) })).filter((s) => s.rows.length);
+  card(gF, "Payment distribution", "Reconciliation status of each registration", (c) => donut(c, { slices: recon.map((s) => ({ name: s.k, value: s.rows.length, color: s.color })), center: [num(M.length), "registrations"] }),
+    recon, [["Status", (r) => r.k], ["Registrations", (r) => num(r.rows.length), 1], ["Expected", (r) => inr(sum(r.rows, (x) => x.expected_payable)), 1], ["Collected", (r) => inr(sum(r.rows, (x) => x.valid_collected)), 1], ["Outstanding", (r) => inr(sum(r.rows, (x) => x.outstanding)), 1]]);
+  // finance x attendance
+  const fa = ["Fully paid", "No payment required", "Not paid (amount due)", "Partially paid", "Overpaid"].map((k) => { const rows = M.filter((m) => m.reconciliation === k); return { k, att: rows.filter((r) => r.attended), abs: rows.filter((r) => !r.attended) }; }).filter((r) => r.att.length + r.abs.length);
+  card(gF, "Financial reconciliation × attendance", "Who paid, and who came", (c) => hbar(c, { cats: fa.map((r) => r.k), series: [{ name: "Attended", color: css("--s1"), values: fa.map((r) => r.att.length) }, { name: "Not checked in", color: css("--s2"), values: fa.map((r) => r.abs.length) }], stacked: true }),
+    fa, [["Payment", (r) => r.k], ["Attended", (r) => num(r.att.length), 1], ["Not checked in", (r) => num(r.abs.length), 1], ["Collected from attendees", (r) => inr(sum(r.att, (x) => x.valid_collected)), 1], ["Collected from non-attendees", (r) => inr(sum(r.abs, (x) => x.valid_collected)), 1], ["Outstanding", (r) => inr(sum(r.att.concat(r.abs), (x) => x.outstanding)), 1]]);
+
+  // ---------------- attendance
+  const multi = new Map(); for (const c of C) { const k = c.reg_id || c.email || c.phone || c.name; if (!multi.has(k)) multi.set(k, new Set()); multi.get(k).add(c.event_day); }
+  kpis("kpiAttendance", [
+    ["Registered members who attended", num(attended), pct(M.length ? attended / M.length : null) + " of registrations"],
+    ["Registered, not checked in", num(M.length - attended), "Provisional: Day 3 in progress, Day 4 not started"],
+    ["Unregistered visitors", num(U.length), "Checked in; email & phone match no registration"],
+    ["Valid check-in records", num(C.length), "Same-day repeats and pre-event test records removed"],
+    ["People checked in on >1 day", num([...multi.values()].filter((s) => s.size > 1).length), "The desk scans most people only once"],
+    ["Registered for Day 4", num(M.filter((m) => (m.days || []).includes(4)).length), "Ayodhya visit (6 Dec) – not yet held"],
+  ]);
+  const gA = document.getElementById("gridAttendance"); gA.replaceChildren();
+  const dayRows = Object.entries(DAYS).map(([k, v]) => { const cs = C.filter((c) => String(c.event_day) === k); return { k, label: v.label, date: v.date, reg: M.filter((m) => (m.days || []).includes(Number(k))).length, regPresent: cs.filter((c) => c.reg_id).length, unreg: cs.filter((c) => !c.reg_id).length }; });
+  card(gA, "Day-wise attendance", "People checked in on each day, registered vs unregistered", (c) => vbar(c, { cats: dayRows.map((d) => d.label.replace(" – ", "\n")), series: [{ name: "Registered", color: css("--s1"), values: dayRows.map((d) => d.regPresent) }, { name: "Unregistered", color: css("--s2"), values: dayRows.map((d) => d.unreg) }], stacked: true }),
+    dayRows, [["Day", (r) => r.label], ["Date", (r) => r.date], ["Registered present", (r) => num(r.regPresent), 1], ["Unregistered", (r) => num(r.unreg), 1], ["Total", (r) => num(r.regPresent + r.unreg), 1]]);
+  card(gA, "Registration vs actual attendance", "Registered for the day vs checked in that day (first scan only)", (c) => vbar(c, { cats: dayRows.map((d) => d.label.replace(" – ", "\n")), series: [{ name: "Registered for day", color: css("--s2"), values: dayRows.map((d) => d.reg) }, { name: "Checked in that day", color: css("--s1"), values: dayRows.map((d) => d.regPresent + d.unreg) }] }),
+    dayRows, [["Day", (r) => r.label], ["Registered for day", (r) => num(r.reg), 1], ["Checked in that day", (r) => num(r.regPresent + r.unreg), 1]]);
+  card(gA, "Present vs absent", "Registered members", (c) => donut(c, { slices: [{ name: "Attended", value: attended, color: css("--s1") }, { name: "Not checked in", value: M.length - attended, color: css("--s2") }], center: [pct(M.length ? attended / M.length : null), "attended"] }),
+    [{ k: "Attended", n: attended }, { k: "Not checked in", n: M.length - attended }], [["Status", (r) => r.k], ["Members", (r) => num(r.n), 1], ["Share", (r) => pct(r.n / M.length), 1]]);
+  const attBy = (key) => [...groupBy(M, key)].map(([k, rows]) => ({ k, n: rows.length, a: rows.filter((r) => r.attended).length, rev: sum(rows, (r) => r.valid_collected) })).sort((a, b) => b.n - a.n || b.a - a.a);
+  const byOrg = attBy("org_std");
+  card(gA, "Organisation-wise attendance", "Top 12 organisations by registrations", (c) => hbar(c, { cats: byOrg.map((r) => r.k), series: [{ name: "Attended", color: css("--s1"), values: byOrg.map((r) => r.a) }, { name: "Not checked in", color: css("--s2"), values: byOrg.map((r) => r.n - r.a) }], stacked: true }),
+    byOrg, [["Organisation", (r) => r.k], ["Registrations", (r) => num(r.n), 1], ["Attended", (r) => num(r.a), 1], ["Absent", (r) => num(r.n - r.a), 1], ["Attendance", (r) => pct(r.a / r.n), 1], ["Revenue", (r) => inr(r.rev), 1]]);
+  const byDes = attBy("designation");
+  card(gA, "Designation-wise attendance", "Registrations split by attended / not checked in", (c) => hbar(c, { cats: byDes.map((r) => r.k), series: [{ name: "Attended", color: css("--s1"), values: byDes.map((r) => r.a) }, { name: "Not checked in", color: css("--s2"), values: byDes.map((r) => r.n - r.a) }], stacked: true }),
+    byDes, [["Designation", (r) => r.k], ["Registrations", (r) => num(r.n), 1], ["Attendees", (r) => num(r.a), 1], ["Absent", (r) => num(r.n - r.a), 1], ["Revenue", (r) => inr(r.rev), 1], ["Avg payment", (r) => inr(r.rev / r.n), 1], ["Attendance", (r) => pct(r.a / r.n), 1]]);
+  const hours = uniq(C.map((c) => (c.checked_in_at || "").slice(11, 13))).filter(Boolean);
+  const dayKeys = Object.keys(DAYS).filter((k) => C.some((c) => String(c.event_day) === k));
+  card(gA, "Daily participation heatmap", "Valid check-ins by day and hour of arrival", (c) => heatmap(c, { rows: dayKeys, cols: hours.map((h) => h + ":00"), rowLabel: (k) => DAYS[k].label, value: (k, h) => C.filter((x) => String(x.event_day) === k && (x.checked_in_at || "").slice(11, 13) === h.slice(0, 2)).length }),
+    dayKeys.flatMap((k) => hours.map((h) => ({ k, h, n: C.filter((x) => String(x.event_day) === k && (x.checked_in_at || "").slice(11, 13) === h).length })).filter((r) => r.n)), [["Day", (r) => DAYS[r.k].label], ["Hour", (r) => r.h + ":00"], ["Check-ins", (r) => num(r.n), 1]]);
+  const pattern = (m) => (m.days || []).length ? m.days.map((d) => "D" + d).join("+") : "(none)";
+  const pats = [...groupBy(M, pattern)].map(([k, rows]) => ({ k, n: rows.length, a: rows.filter((r) => r.attended).length })).sort((a, b) => b.n - a.n);
+  card(gA, "Three-day attendance comparison", "Registered day combinations and how many of each checked in (at least once)", (c) => hbar(c, { cats: pats.map((r) => r.k), series: [{ name: "Attended", color: css("--s1"), values: pats.map((r) => r.a) }, { name: "Not checked in", color: css("--s2"), values: pats.map((r) => r.n - r.a) }], stacked: true }),
+    pats, [["Registered for", (r) => r.k], ["Registrations", (r) => num(r.n), 1], ["Checked in", (r) => num(r.a), 1], ["Rate", (r) => pct(r.a / r.n), 1]]);
+
+  // ---------------- geography
+  const gG = document.getElementById("gridGeo"); gG.replaceChildren();
+  const vis = M.filter((m) => m.attended);
+  const byState = [...groupBy(M, "state")].map(([k, rows]) => ({ k, n: rows.length, a: rows.filter((r) => r.attended).length })).sort((a, b) => b.n - a.n);
+  card(gG, "State-wise registrations and visitors", "Registered visitors by state (from the registration address)", (c) => hbar(c, { cats: byState.map((r) => r.k), series: [{ name: "Registrations", color: css("--s2"), values: byState.map((r) => r.n) }, { name: "Visited", color: css("--s1"), values: byState.map((r) => r.a) }] }),
+    byState, [["State", (r) => r.k], ["Registrations", (r) => num(r.n), 1], ["Visited", (r) => num(r.a), 1], ["Rate", (r) => pct(r.a / r.n), 1]]);
+  const cityCount = new Map(); for (const m of vis) { const k = m.city || "(not determinable)"; cityCount.set(k, (cityCount.get(k) || 0) + 1); } for (const u of U) { const k = u.city || "(not determinable)"; cityCount.set(k, (cityCount.get(k) || 0) + 1); }
+  const cities = [...cityCount].map(([k, n]) => ({ k, n })).sort((a, b) => b.n - a.n);
+  const top10 = cities.filter((r) => r.k !== "(not determinable)").slice(0, 10);
+  card(gG, "Top 10 visitor cities", `City known for ${num(sum(cities.filter((r) => r.k !== "(not determinable)"), (r) => r.n))} of ${num(sum(cities, (r) => r.n))} visitors`, (c) => hbar(c, { cats: top10.map((r) => r.k), series: [{ name: "Visitors", color: css("--s1"), values: top10.map((r) => r.n) }] }),
+    cities, [["City", (r) => r.k], ["Visitors", (r) => num(r.n), 1]]);
+  const regCities = [...groupBy(M, (m) => m.city || "(not determinable)")].map(([k, rows]) => ({ k, n: rows.length, a: rows.filter((r) => r.attended).length })).sort((a, b) => b.n - a.n);
+  card(gG, "City-wise registrations and visitors", "Registrations by city (registration address); unresolved addresses shown separately", (c) => hbar(c, { cats: regCities.map((r) => r.k), series: [{ name: "Attended", color: css("--s1"), values: regCities.map((r) => r.a) }, { name: "Not checked in", color: css("--s2"), values: regCities.map((r) => r.n - r.a) }], stacked: true, maxCats: 14 }),
+    regCities, [["City", (r) => r.k], ["Registrations", (r) => num(r.n), 1], ["Attended", (r) => num(r.a), 1]]);
+  const byCountry = [...groupBy(M, "country")].map(([k, rows]) => ({ k, n: rows.length })).sort((a, b) => b.n - a.n);
+  card(gG, "Country-wise registration", "", (c) => hbar(c, { cats: byCountry.map((r) => r.k), series: [{ name: "Registrations", color: css("--s1"), values: byCountry.map((r) => r.n) }] }),
+    byCountry, [["Country", (r) => r.k], ["Registrations", (r) => num(r.n), 1]]);
+
+  // ---------------- accommodation, verification, kits
+  const acc = M.filter((m) => m.accommodation === true);
+  kpis("kpiOps", [
+    ["Need accommodation", num(acc.length), pct(M.length ? acc.length / M.length : null) + " of registrations"],
+    ["Do not need accommodation", num(M.filter((m) => m.accommodation === false).length), "Answered No"],
+    ["Accommodation charged", num(acc.filter((m) => m.expected_payable > 0).length), "Total Fee includes ₹2,000 accommodation"],
+    ["Accommodation at no charge", num(acc.filter((m) => m.expected_payable === 0).length), "Requested, Total Fee ₹0 (coupon waived)"],
+    ["Accommodation requested, not checked in", num(acc.filter((m) => !m.attended).length), "Possible unused rooms (provisional)"],
+    ["Welcome kits given", num(C.filter((c) => c.welcome_kit === true).length), pct(C.filter((c) => c.welcome_kit != null).length ? C.filter((c) => c.welcome_kit === true).length / C.filter((c) => c.welcome_kit != null).length : null) + " of check-ins with a recorded kit value"],
+    ["Welcome kits not given", num(C.filter((c) => c.welcome_kit === false).length), "Explicitly marked false (blank is not counted as false)"],
+  ]);
+  const gO = document.getElementById("gridOps"); gO.replaceChildren();
+  const accBy = (key, fill) => [...groupBy(acc, (m) => m[key] || fill)].map(([k, rows]) => ({ k, n: rows.length, charged: rows.filter((r) => r.expected_payable > 0).length, a: rows.filter((r) => r.attended).length })).sort((a, b) => b.n - a.n);
+  const accCoupon = accBy("coupon_label", "(no coupon)");
+  card(gO, "Accommodation demand by coupon", "Charged vs not charged", (c) => hbar(c, { cats: accCoupon.map((r) => r.k), series: [{ name: "Charged", color: css("--s1"), values: accCoupon.map((r) => r.charged) }, { name: "No charge", color: css("--s2"), values: accCoupon.map((r) => r.n - r.charged) }], stacked: true }),
+    accCoupon, [["Coupon", (r) => r.k], ["Need accommodation", (r) => num(r.n), 1], ["Charged", (r) => num(r.charged), 1], ["Attended", (r) => num(r.a), 1]]);
+  for (const [title, key, fill] of [["Accommodation demand by designation", "designation", "(not given)"], ["Accommodation demand by city", "city", "(not determinable)"], ["Accommodation demand by organisation", "org_std", "(not given)"]]) {
+    const rows = accBy(key, fill);
+    card(gO, title, "Members needing accommodation", (c) => hbar(c, { cats: rows.map((r) => r.k), series: [{ name: "Attended", color: css("--s1"), values: rows.map((r) => r.a) }, { name: "Not checked in", color: css("--s2"), values: rows.map((r) => r.n - r.a) }], stacked: true }),
+      rows, [[key, (r) => r.k], ["Need accommodation", (r) => num(r.n), 1], ["Charged", (r) => num(r.charged), 1], ["Attended", (r) => num(r.a), 1]]);
+  }
+  const staff = [...groupBy(C, (c) => c.verified_by || "(not recorded)")].map(([k, rows]) => ({ k, n: rows.length, kit: rows.filter((r) => r.welcome_kit === true).length, nokit: rows.filter((r) => r.welcome_kit === false).length, unreg: rows.filter((r) => !r.reg_id).length, days: uniq(rows.map((r) => r.event_day)).join(", ") })).sort((a, b) => b.n - a.n);
+  card(gO, "Check-ins verified by each staff member", "Valid check-ins; share of workload and kit hand-out", (c) => hbar(c, { cats: staff.map((r) => r.k), series: [{ name: "Check-ins verified", color: css("--s1"), values: staff.map((r) => r.n) }] }),
+    staff, [["Staff", (r) => r.k], ["Check-ins", (r) => num(r.n), 1], ["Share", (r) => pct(r.n / C.length), 1], ["Kits given", (r) => num(r.kit), 1], ["Kits not given", (r) => num(r.nokit), 1], ["Unregistered verified", (r) => num(r.unreg), 1], ["Days", (r) => r.days]]);
+
+  renderTable(M, C, U);
+}
+
+// ------------------------------------------------------------------ member records
+const LISTS = {
+  "All registrations": (M) => M,
+  "All check-ins (valid)": (M, C) => C,
+  "Completed payments": (M) => M.filter((m) => m.payment_status === "Completed"),
+  "Voided payments": (M) => M.filter((m) => m.payment_status === "VOIDED"),
+  "Zero-payment registrations": (M) => M.filter((m) => !m.valid_collected),
+  "Outstanding payments": (M) => M.filter((m) => m.outstanding > 0),
+  "Payment issues / inconsistencies": (M) => M.filter((m) => m.issues),
+  "Absent members (not checked in)": (M) => M.filter((m) => !m.attended),
+  "Multi-day attendees": (M, C) => { const s = new Map(); for (const c of C) { const k = c.reg_id || c.email || c.phone || c.name; s.set(k, (s.get(k) || new Set()).add(c.event_day)); } return C.filter((c) => s.get(c.reg_id || c.email || c.phone || c.name).size > 1); },
+  "Accommodation required": (M) => M.filter((m) => m.accommodation === true),
+  "Unregistered visitors": (M, C, U) => U,
+  "Possible matches – review": () => D.tables["Possible matches - review"] || [],
+};
+const MEMBER_COLS = [["Name", "name"], ["Email", "email"], ["Phone", "phone"], ["Organisation", "org_std"], ["Designation", "designation"], ["City", "city"], ["State", "state"], ["Registered", "registered_date"], ["Days", (r) => (r.days || []).map((d) => "D" + d).join(" ")], ["Accommodation", (r) => r.accommodation == null ? "" : r.accommodation ? "Yes" : "No"], ["Coupon", "coupon_label"], ["Reference", "reference"], ["Total fee", (r) => inr(r.total_fee), 1], ["Discount", (r) => inr(r.discount), 1], ["Paid amount", (r) => inr(r.payment_amount), 1], ["Status", "payment_status"], ["Mode", "payment_mode"], ["Collected", (r) => inr(r.valid_collected), 1], ["Outstanding", (r) => inr(r.outstanding), 1], ["Reconciliation", "reconciliation"], ["Attendance", "attendance_status"], ["Checked in", (r) => (r.checkin_days || []).map((d) => "D" + d).join(" ")], ["Issues", "issues"]];
+const CHECKIN_COLS = [["Name", "name"], ["Email", "email"], ["Phone", "phone"], ["Organisation", "org"], ["Designation", "designation"], ["Checked in at", (r) => (r.checked_in_at || "").replace("T", " ").slice(0, 16)], ["Day", (r) => r.event_day ? "D" + r.event_day : "–"], ["Verified by", "verified_by"], ["Kit", (r) => r.welcome_kit == null ? "" : r.welcome_kit ? "Yes" : "No"], ["Matched by", "match_method"], ["Record", "record_status"], ["Note", "description"]];
+const REVIEW_COLS = [["Check-in name", "checkin_name"], ["Check-in email", "checkin_email"], ["Check-in org", "checkin_org"], ["Candidate name", "candidate_name"], ["Candidate email", "candidate_email"], ["Candidate org", "candidate_org"], ["Name similarity", (r) => String(r.name_similarity), 1], ["Why not matched", "why_not_matched"]];
+let currentRows = [], currentCols = [];
+function renderTable(M, C, U) {
+  const pick = document.getElementById("tblPick");
+  if (!pick.options.length) { for (const k of Object.keys(LISTS)) pick.append(el("option", { value: k }, k)); pick.addEventListener("change", () => render()); document.getElementById("tblSearch").addEventListener("input", () => render()); document.getElementById("tblCsv").addEventListener("click", exportCsv); }
+  const name = pick.value;
+  let rows = LISTS[name](M, C, U);
+  currentCols = name.startsWith("Possible") ? REVIEW_COLS : (name.includes("check-in") || name.includes("Multi-day") || name.includes("Unregistered")) ? CHECKIN_COLS : MEMBER_COLS;
+  const q = document.getElementById("tblSearch").value.trim().toLowerCase();
+  if (q) rows = rows.filter((r) => Object.values(r).some((v) => String(v ?? "").toLowerCase().includes(q)));
+  currentRows = rows;
+  const t = document.getElementById("tbl"); t.replaceChildren();
+  const head = el("tr"); for (const [label, , isNum] of currentCols) head.append(el("th", { class: isNum ? "num" : "" }, label)); t.append(head);
+  for (const r of rows.slice(0, 600)) {
+    const tr = el("tr");
+    for (const [, f, isNum] of currentCols) {
+      const v = typeof f === "function" ? f(r) : r[f];
+      const td = el("td", { class: isNum ? "num" : "" });
+      if (f === "attendance_status" || f === "reconciliation") { const s = el("span", { class: "status " + (/Attended|Fully|No payment/.test(v) ? "good" : /Not paid|Partially/.test(v) ? "bad" : "warn") }, v ?? ""); td.append(s); } else td.textContent = v ?? "";
+      tr.append(td);
+    }
+    t.append(tr);
+  }
+  document.getElementById("tblCount").textContent = `${num(rows.length)} rows` + (rows.length > 600 ? " (first 600 shown; export for all)" : "");
+}
+function exportCsv() {
+  const esc = (v) => { let s = String(v ?? ""); if (/^[=+\-@]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
+  const lines = [currentCols.map(([l]) => esc(l)).join(",")].concat(currentRows.map((r) => currentCols.map(([, f]) => esc(typeof f === "function" ? f(r) : r[f])).join(",")));
+  const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = el("a", { href: URL.createObjectURL(blob), download: document.getElementById("tblPick").value.replace(/[^a-z0-9]+/gi, "-") + ".csv" }); a.click();
+}
+
+// ------------------------------------------------------------------ static report (full data)
+function staticReport() {
+  const f = D.finance, a = D.attendance, ac = D.accommodation, v = D.verification, fa = D.finance_attendance, q = D.quality;
+  document.getElementById("meta").textContent = `Sources: Zoho Forms “Leadership Circle” registrations (${f.registrations}) and Zoho Creator “Check In Form Report” (${a.checkin_records_total} records). Data fetched ${D.fetched_at.replace("T", " ").slice(0, 16)} IST.`;
+  const cav = document.getElementById("caveat");
+  cav.append(el("strong", {}, "Read before using attendance figures: "), document.createTextNode(
+    `The data was captured during Day 3 (5 Dec), so Day 3 is incomplete and Day 4 (6 Dec, Ayodhya visit) has not happened yet; "absent" means "not checked in yet". The check-in desk records one scan per person (${a.people_checked_in_on_more_than_one_day === 0 ? "nobody" : a.people_checked_in_on_more_than_one_day + " people"} was scanned on more than one day), so the data shows the day someone first arrived, not every day they attended. Multi-day attendance cannot be determined.`));
+  const T = D.tables;
+  const top = (name, key, by, n = 3) => (T[name] || []).slice().sort((x, y) => (y[by] || 0) - (x[by] || 0)).slice(0, n).map((r) => `${r[key]} (${by === "revenue_collected" ? inr(r[by]) : num(r[by])})`).join(", ");
+  const coupons = (T.Coupons || []).filter((r) => r.coupon_label !== "(no coupon)").sort((x, y) => y.registrations - x.registrations);
+  const desig = (T.Designation || []).slice().sort((x, y) => y.attended - x.attended);
+  const states = (T.State || []).slice().sort((x, y) => y.registrations - x.registrations);
+  const cities = (T["Visitor cities"] || []).filter((r) => r.city !== "(not determinable)");
+  const regFor3 = D.members.filter((m) => [1, 2, 3].every((d) => (m.days || []).includes(d)));
+  const answers = [
+    ["How many people registered?", `${num(f.registrations)} registrations, all unique by email and phone.`],
+    ["How many people actually attended?", `${num(a.unique_visitors)} unique visitors so far: ${num(a.registered_attended)} registered members and ${num(a.unregistered_visitors)} people with no matching registration.`],
+    ["What percentage of registered members attended?", `${pct(a.attendance_rate)} (${a.registered_attended} of ${a.unique_registered}). Provisional until Day 3 and Day 4 check-ins are complete.`],
+    ["How much revenue was expected?", `${inr(f.expected_revenue)}: the sum of Total Fee. The gross list value before discounts was ${inr(f.gross_registration_fees)} (${f.gross_fee_known_rows} rows with a fee).`],
+    ["How much money was actually collected?", `${inr(f.collected)} from ${f.completed_payments} Completed payments (${pct(f.collection_rate)} of expected). A further ${inr(f.recorded_not_valid)} appears on VOIDED / "Processing not needed" rows and is not counted.`],
+    ["How much discount was provided?", `${inr(f.total_discount)} in registration-fee discounts (${f.discount_known_rows} rows with a Discount value). Accommodation waived by coupons is not in the Discount field.`],
+    ["How many payments were completed?", `${f.completed_payments}.`],
+    ["How many payments were voided?", `${f.voided_payments} (${inr(sum(D.members.filter((m) => m.payment_status === "VOIDED"), (m) => m.payment_amount))} recorded, not collected, still outstanding).`],
+    ["Which coupon code generated the most registrations?", coupons.length ? `${coupons[0].coupon_label} (${coupons[0].registrations}), then ${coupons.slice(1, 3).map((r) => `${r.coupon_label} (${r.registrations})`).join(", ")}.` : "—"],
+    ["Which organisations contributed the most registrations?", top("Organisation", "org_std", "registrations", 5)],
+    ["Which organisations generated the highest revenue?", top("Organisation", "org_std", "revenue_collected", 5)],
+    ["Which designation had the highest participation?", desig.length ? `${desig[0].designation}: ${desig[0].attended} attended of ${desig[0].registrations} registered (${pct(desig[0].attendance_rate)}). Most registrations: Principal.` : "—"],
+    ["How many members attended all three conference days?", `Cannot be determined: the desk records one scan per person. ${regFor3.length} members registered for Days 1–3; ${regFor3.filter((m) => m.attended).length} of them checked in at least once.`],
+    ["How many members required accommodation?", `${ac.required} (${pct(ac.required_share)}). Only ${ac.required_and_charged} were charged for it; ${ac.required_but_no_charge} had it at no charge.`],
+    ["How many welcome kits were distributed?", `${v.kits_given} of ${v.valid_checkins} valid check-ins (${pct(v.kit_share)}); ${v.kits_not_given} marked not given.`],
+    ["Which areas had the highest participation?", `By state: ${states.slice(0, 3).map((r) => `${r.state} (${r.registrations} registered, ${r.attended} attended)`).join(", ")}. By visitor city: ${cities.slice(0, 3).map((r) => `${r.city} (${r.visitors})`).join(", ")}.`],
+  ];
+  const qa = document.getElementById("qa");
+  answers.forEach(([qq, aa], i) => { const d = el("div"); d.append(el("b", {}, `${i + 1}. ${qq}`), document.createTextNode(aa)); qa.append(d); });
+
+  const g = document.getElementById("gridFindings");
+  const block = (title, items) => { const c = el("div", { class: "card" }); c.append(el("h3", {}, title)); const ul = el("ul", { class: "findings" }); for (const it of items) ul.append(el("li", {}, it)); c.append(ul); g.append(c); };
+  const c100 = coupons.find((r) => r.coupon_label === "Guest100") || {}, trs = coupons.find((r) => r.coupon_label === "TRSMA") || {}, g50 = coupons.find((r) => r.coupon_label === "Guest50") || {};
+  const d3 = (T.Days || []).find((r) => r.day === 3) || {};
+  const d4 = (T.Days || []).find((r) => r.day === 4) || {};
+  const owing = D.members.filter((m) => m.outstanding > 0);
+  const voidedOwing = owing.filter((m) => m.payment_status === "VOIDED").length;
+  const odd800 = D.members.filter((m) => m.payment_status === "Processing not needed" && m.payment_amount > 0);
+  block("Important findings", [
+    `${pct((f.registrations - f.completed_payments) / f.registrations)} of registrations paid nothing (${num(f.registrations - f.completed_payments)} of ${num(f.registrations)}), mostly on coupons: ${num(c100.registrations)} Guest100, ${num(trs.registrations)} TRSMA. The event ran mainly on complimentary registrations.`,
+    `Attendance differs sharply by coupon: TRSMA ${pct(trs.attendance_rate)} vs Guest100 ${pct(c100.attendance_rate)} vs Guest50 ${pct(g50.attendance_rate)}.`,
+    `${num(a.unregistered_visitors)} visitors could not be matched to any registration; on Day 3 they were ${d3.of_which_unregistered} of ${d3.checked_in_people} check-ins. These are walk-ins or people who registered through another channel.`,
+    `${num(fa.completed_not_attended)} people paid in full but have not checked in (${inr(fa.revenue_from_non_attendees)}). Follow up before Day 4.`,
+  ]);
+  block("Financial insights", [
+    `Collected ${inr(f.collected)} of ${inr(f.expected_revenue)} expected (${pct(f.collection_rate)}); outstanding ${inr(f.outstanding)} across ${owing.length} registration(s): ${voidedOwing} VOIDED, ${owing.length - voidedOwing} with status "Processing not needed" although a fee was due.`,
+    `Accommodation drives revenue: ${(T["Fee type"] || []).filter((r) => r.fee_type === "Registration + accommodation").map((r) => `${r.registrations} registrations with accommodation brought ${inr(r.collected)}`).join("")} of the ${inr(f.collected)} collected.`,
+    `${ac.required_but_no_charge} accommodation requests carry no charge (all TRSMA). At the ₹2,000 rate charged to others, that is about ${inr(ac.required_but_no_charge * 2000)} of accommodation provided free. This is an estimate from the observed rate, not a recorded figure.`,
+    `${odd800.length} registration(s) show ${inr(sum(odd800, (m) => m.payment_amount))} paid with status "Processing not needed" (${odd800.map((m) => m.coupon_label).join(", ")}): the money may have been received but is not confirmed by the payment status. Not counted as revenue.`,
+    `No transaction-level data (gateway IDs, refunds, fees, settlement dates) is available, so collected revenue cannot be reconciled to the bank. Figures are form-level.`,
+  ]);
+  block("Operational issues", [
+    `The check-in desk scans most people once, so daily headcounts for Days 2–4 cannot be measured. Scan every attendee every day (or add a per-day check-in table).`,
+    `${q.record_status["pre-event record (not counted as attendance)"] || 0} check-in records are dated before the event (25 Nov – 2 Dec): test or verification scans. ${q.record_status["repeat scan same day (duplicate)"] || 0} same-day duplicate scan. All excluded.`,
+    `One staff member (${(T["Verification staff"] || [])[0]?.verified_by || "—"}) handled ${pct((T["Verification staff"] || [])[0]?.share_of_checkins)} of all check-ins: a single point of failure at the desk.`,
+    `${q.registrations_missing.city} registrations have no usable city (the address field mixes PIN codes and street text), and ${q.registrations_missing.discount} early registrations (14 Nov, earlier form version) have blank fee fields.`,
+    `Check-in records store designation as free text (34 spellings), so it was normalised. Organisation and designation should be copied from the registration at check-in.`,
+  ]);
+  block("Recommendations", [
+    `Before Day 4: confirm Ayodhya transport against the ${num(d4.registered_for_day)} Day-4 registrations, but plan for actual turnout, given the low check-in rate among Guest100 holders.`,
+    `Contact the ${num(fa.completed_not_attended)} fully paid members who have not checked in, and settle the ${owing.length} outstanding due(s) totalling ${inr(f.outstanding)} (including ${voidedOwing} VOIDED transaction to retry).`,
+    `Verify the ${odd800.length} payment(s) marked 'Processing not needed' but carrying an amount in the payment gateway, and correct the status.`,
+    "Review the TRSMA coupon: it waives both the registration fee and accommodation. Decide whether that was intended and budget the accommodation cost explicitly.",
+    "Route walk-ins through a quick on-site registration so every visitor has a registration record (contact, organisation, payment).",
+    "For future events: use a City dropdown, a separate PIN field, per-day check-in scans, and at least two trained verifiers per shift.",
+  ]);
+
+  const gd = document.getElementById("gridDefs");
+  const defs = el("div", { class: "card" }); defs.append(el("h3", {}, "How each KPI is calculated"));
+  defs.append(miniTable(T.Definitions || [], [["Metric", (r) => r.metric], ["Definition", (r) => r.definition]])); gd.append(defs);
+  const dq = el("div", { class: "card" }); dq.append(el("h3", {}, "Data quality & matching"));
+  dq.append(miniTable([
+    { k: "Check-ins matched by email", v: q.match_methods.email || 0 }, { k: "Check-ins matched by phone", v: q.match_methods.phone || 0 },
+    { k: "Check-ins matched by fuzzy name (auto)", v: q.match_methods["fuzzy name (review)"] || 0 }, { k: "Check-ins not matched", v: q.match_methods.unmatched || 0 },
+    { k: "Possible matches listed for manual review", v: q.possible_matches_for_review }, { k: "Pre-event check-in records (excluded)", v: q.record_status["pre-event record (not counted as attendance)"] || 0 },
+    { k: "Same-day duplicate scans (excluded)", v: q.record_status["repeat scan same day (duplicate)"] || 0 }, { k: "Registrations: city not determinable", v: q.registrations_missing.city },
+    { k: "Registrations: blank fee fields (old form)", v: q.registrations_missing.discount }, { k: "Registrations: phone not 10 digits", v: q.registrations_phone_not_10_digits },
+    { k: "Registrations: no event day selected", v: q.registrations_no_days_selected }, { k: "Organisation spellings merged", v: q.org_spellings_merged },
+    { k: "Check-ins without email", v: q.checkins_missing_email },
+  ], [["Check", (r) => r.k], ["Count", (r) => num(r.v), 1]])); gd.append(dq);
+  const iss = el("div", { class: "card" }); iss.append(el("h3", {}, "Payment inconsistencies found"));
+  iss.append(miniTable(T["Issue counts"] || [], [["Issue", (r) => r.issue], ["Registrations", (r) => num(r.registrations), 1]])); gd.append(iss);
+}
+
+document.getElementById("themeBtn").addEventListener("click", () => {
+  const root = document.documentElement; const dark = root.dataset.theme === "dark" || (!root.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
+  root.dataset.theme = dark ? "light" : "dark"; render();
+});
+setupFilters();
+staticReport();
+render();
+</script>
+</body>
+</html>

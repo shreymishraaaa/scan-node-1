@@ -169,7 +169,7 @@ function AttendanceView({ data, eventName }) {
       await exportDashboardPdf(pdfRoot.current, {
         filename: `${slug(eventName)}-event-analytics.pdf`,
         title: `${eventName} — event analytics`,
-        subtitle: `Google Sheet “${data.sheet.title}” (tab “${data.sheet.tab}”) · ${quality.totalRows} rows read · ${quality.analyzedMembers} unique members analysed · ${checks}${filterActive ? ` · filters: ${filtersLabel}` : ''}`,
+        subtitle: `${data.sheet.provider === 'zoho' ? 'Zoho Sheet' : 'Google Sheet'} “${data.sheet.title}” (tab “${data.sheet.tab}”) · ${quality.totalRows} rows read · ${quality.analyzedMembers} unique members analysed · ${checks}${filterActive ? ` · filters: ${filtersLabel}` : ''}`,
         onProgress: (done, total) => setPdfStatus(`Preparing PDF… ${Math.round((done / total) * 100)}%`),
       });
     } catch (caught) {
@@ -616,7 +616,7 @@ export function EventAnalytics({ eventId, eventName }) {
           <div>
             <h2 className="text-xl font-semibold text-ink">Event analytics</h2>
             <p className="text-sm text-slate-500">
-              From Google Sheet <strong className="text-ink">{data.sheet.title}</strong> ·{' '}
+              From {data.sheet.provider === 'zoho' ? 'Zoho Sheet' : 'Google Sheet'} <strong className="text-ink">{data.sheet.title}</strong> ·{' '}
               <a href={data.sheet.url} target="_blank" rel="noreferrer" className="font-semibold text-brand hover:underline">Open sheet ↗</a>
             </p>
             <p className="mt-1 text-xs text-slate-500">

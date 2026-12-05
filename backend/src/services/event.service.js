@@ -1,8 +1,10 @@
 const db = require('../config/db');
 const AppError = require('../utils/AppError');
+const { isZohoRef, zohoResourceIdFromRef, zohoSheetUrl } = require('./zohoSheets.service');
 
 const eventColumns = `id, name, venue, starts_at, ends_at,
   google_sheet_id, google_sheet_import_tab, google_sheet_sync_tab, google_sheet_last_synced_at,
+  zoho_forms_report_url, zoho_creator_report_url,
   created_by, created_at`;
 
 const eventSelect = `
@@ -16,8 +18,14 @@ function publicEvent(event) {
     venue: event.venue,
     startsAt: event.starts_at,
     endsAt: event.ends_at,
+    zohoFormsReportUrl: event.zoho_forms_report_url,
+    zohoCreatorReportUrl: event.zoho_creator_report_url,
     googleSheet: event.google_sheet_id ? {
       spreadsheetId: event.google_sheet_id,
+      provider: isZohoRef(event.google_sheet_id) ? 'zoho' : 'google',
+      url: isZohoRef(event.google_sheet_id)
+        ? zohoSheetUrl(zohoResourceIdFromRef(event.google_sheet_id))
+        : `https://docs.google.com/spreadsheets/d/${event.google_sheet_id}/edit`,
       importTab: event.google_sheet_import_tab,
       syncTab: event.google_sheet_sync_tab,
       lastSyncedAt: event.google_sheet_last_synced_at,
@@ -46,10 +54,10 @@ async function getManagedEvent(eventId, requester, { client = db, lock = false }
 
 async function createEvent(input, requester) {
   const { rows } = await db.query(
-    `INSERT INTO events (name, venue, starts_at, ends_at, created_by)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO events (name, venue, starts_at, ends_at, zoho_forms_report_url, zoho_creator_report_url, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
      RETURNING ${eventColumns}`,
-    [input.name, input.venue, input.startsAt, input.endsAt, requester.id]
+    [input.name, input.venue, input.startsAt, input.endsAt, input.zohoFormsReportUrl || null, input.zohoCreatorReportUrl || null, requester.id]
   );
   return publicEvent(rows[0]);
 }
@@ -105,6 +113,8 @@ async function updateEvent(eventId, input, requester) {
     venue: 'venue',
     startsAt: 'starts_at',
     endsAt: 'ends_at',
+    zohoFormsReportUrl: 'zoho_forms_report_url',
+    zohoCreatorReportUrl: 'zoho_creator_report_url',
   };
 
   for (const [property, column] of Object.entries(propertyToColumn)) {
@@ -125,6 +135,28 @@ async function updateEvent(eventId, input, requester) {
   );
   if (!rows[0]) throw new AppError(404, 'Event not found');
   return publicEvent(rows[0]);
+}
+
+// Permanently deletes an event with its guests, volunteer assignments and scan history.
+// Admins may delete only their own events; super admins may delete any.
+async function deleteEvent(eventId, requester) {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const event = await getManagedEvent(eventId, requester, { client, lock: true });
+    // scan_logs reference events with ON DELETE RESTRICT, so remove them first;
+    // attendees and event_volunteers are removed by ON DELETE CASCADE.
+    const scans = await client.query('DELETE FROM scan_logs WHERE event_id = $1', [eventId]);
+    const guests = await client.query('SELECT COUNT(*)::int AS count FROM attendees WHERE event_id = $1', [eventId]);
+    await client.query('DELETE FROM events WHERE id = $1', [eventId]);
+    await client.query('COMMIT');
+    return { id: event.id, name: event.name, deletedGuests: guests.rows[0].count, deletedScans: scans.rowCount };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function listGuests(eventId, requester, { page, pageSize, search }) {
@@ -245,6 +277,7 @@ module.exports = {
   listEvents,
   getEventDetail,
   updateEvent,
+  deleteEvent,
   listGuests,
   listGuestsForExport,
   listAssignedVolunteers,

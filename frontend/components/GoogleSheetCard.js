@@ -127,19 +127,21 @@ export function GoogleSheetCard({ event, onRefresh, onNotice, onError }) {
 
   const busy = Boolean(busyAction);
   const canRunSheetOps = Boolean(sheetUrlOrId.trim() || event.googleSheet?.spreadsheetId);
+  const isZoho = /sheet\.zoho\.|^zoho:/i.test(sheetUrlOrId.trim()) || (!sheetUrlOrId.trim() && event.googleSheet?.provider === 'zoho');
+  const providerReady = isZoho ? Boolean(status?.zoho?.configured) : Boolean(status?.configured);
 
   return (
     <section className="card space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-semibold">Google Sheets sync</h2>
+          <h2 className="font-semibold">Google / Zoho Sheet sync</h2>
           <p className="mt-1 text-sm text-slate-500">
-            Import guests from a sheet with <code>name</code> and <code>email</code> columns. Volunteer scans are automatically appended to the <code>ScanNode Scan Log</code> tab.
+            Import guests from a sheet with <code>name</code> and <code>email</code> columns. For Google Sheets, volunteer scans are automatically appended to the <code>ScanNode Scan Log</code> tab. Zoho Sheet links are read-only (import + live analytics).
           </p>
         </div>
         {event.googleSheet?.spreadsheetId && (
           <a
-            href={`https://docs.google.com/spreadsheets/d/${event.googleSheet.spreadsheetId}/edit`}
+            href={event.googleSheet.url || `https://docs.google.com/spreadsheets/d/${event.googleSheet.spreadsheetId}/edit`}
             target="_blank"
             rel="noreferrer"
             className="text-sm font-medium text-brand hover:underline"
@@ -149,7 +151,7 @@ export function GoogleSheetCard({ event, onRefresh, onNotice, onError }) {
         )}
       </div>
 
-      {status && !status.configured && (
+      {status && !isZoho && !status.configured && (
         <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
           Google Service Account is not configured yet. Set{' '}
           <code>GOOGLE_SERVICE_ACCOUNT_EMAIL</code> and <code>GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY</code>{' '}
@@ -157,7 +159,14 @@ export function GoogleSheetCard({ event, onRefresh, onNotice, onError }) {
         </p>
       )}
 
-      {status?.configured && status.serviceAccountEmail && (
+      {isZoho && status && !status.zoho?.configured && (
+        <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+          Zoho Sheet is not configured yet. Set <code>ZOHO_CLIENT_ID</code>, <code>ZOHO_CLIENT_SECRET</code>,{' '}
+          <code>ZOHO_REFRESH_TOKEN</code> and <code>ZOHO_DATA_CENTER</code> in <code>backend/.env</code>.
+        </p>
+      )}
+
+      {!isZoho && status?.configured && status.serviceAccountEmail && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-mist px-3 py-2 text-sm">
           <span>
             Share your sheet (Editor) with:{' '}
@@ -171,10 +180,10 @@ export function GoogleSheetCard({ event, onRefresh, onNotice, onError }) {
 
       <form onSubmit={handleSaveLink} className="space-y-3">
         <div>
-          <label className="label">Google Sheet URL or Spreadsheet ID</label>
+          <label className="label">Google Sheet / Zoho Sheet URL</label>
           <input
             className="input text-sm"
-            placeholder="https://docs.google.com/spreadsheets/d/..."
+            placeholder="https://docs.google.com/spreadsheets/d/... or https://sheet.zoho.in/sheet/open/..."
             value={sheetUrlOrId}
             onChange={(e) => setSheetUrlOrId(e.target.value)}
           />
@@ -207,7 +216,7 @@ export function GoogleSheetCard({ event, onRefresh, onNotice, onError }) {
             type="button"
             className="button text-sm"
             onClick={handleImport}
-            disabled={busy || !canRunSheetOps || !status?.configured}
+            disabled={busy || !canRunSheetOps || !providerReady}
           >
             {busyAction === 'import' ? 'Importing…' : 'Import from Sheet'}
           </button>
@@ -215,7 +224,8 @@ export function GoogleSheetCard({ event, onRefresh, onNotice, onError }) {
             type="button"
             className="button text-sm"
             onClick={handleSync}
-            disabled={busy || !canRunSheetOps || !status?.configured}
+            disabled={busy || !canRunSheetOps || !providerReady || isZoho}
+            title={isZoho ? 'Syncing back is only supported for Google Sheets' : undefined}
           >
             {busyAction === 'sync' ? 'Syncing…' : 'Sync check-ins to Sheet'}
           </button>
