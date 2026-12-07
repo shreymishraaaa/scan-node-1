@@ -122,3 +122,17 @@ test('uploaded files merge into the live data without double counting', () => {
   assert.equal(merged.added, 2);
   assert.equal(merged.duplicates, 2);
 });
+
+test('PIN codes typed into City are repaired only from evidence in the data', () => {
+  const { repairCities } = require('../src/services/leadershipAnalytics.service');
+  const out = repairCities([
+    { City: 'Lucknow', Address: '226010, Lucknow, India' },
+    { City: 'Moradabad', Address: '244001, Moradabad, India' },
+    { City: '226003', Address: 'Napier Road, Lucknow, 226003, India' }, // city named in own address
+    { City: '244001', Address: 'Civil Lines, 244001, India' },          // same PIN as a proper row
+    { City: '208017', Address: 'Bithoor Road Kanpur, 208017, India' },  // no evidence: not guessed
+  ]);
+  assert.deepEqual(out.map((r) => r.City), ['Lucknow', 'Moradabad', 'Lucknow', 'Moradabad', 'PIN 208017']);
+  assert.equal(out[4]['PIN Code'], '208017');
+  assert.equal(out[0]['PIN Code'], undefined);
+});

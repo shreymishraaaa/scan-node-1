@@ -97,9 +97,12 @@ export function Donut({ data, centerValue, centerLabel, onSelect, format = (v) =
   const total = data.reduce((sum, d) => sum + d.value, 0);
   const visible = data.filter((d) => d.value > 0);
   const size = 190; const c = size / 2;
+  // Legend beside the donut only when the card is wide enough for both; otherwise underneath it.
+  const [ref, width] = useWidth(420);
+  const sideBySide = width >= 470;
   let angle = 0;
   return (
-    <div className="relative flex flex-col items-center gap-4 sm:flex-row" data-tip-root>
+    <div ref={ref} className={`relative flex items-center gap-4 ${sideBySide ? 'flex-row' : 'flex-col'}`} data-tip-root>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={ariaLabel} className="shrink-0">
         {!total && <circle cx={c} cy={c} r={72} fill="none" stroke={COLORS.faint} strokeWidth={34} />}
         {visible.map((d) => {
@@ -118,13 +121,13 @@ export function Donut({ data, centerValue, centerLabel, onSelect, format = (v) =
         <text x={c} y={c - 2} textAnchor="middle" className={`fill-ink font-bold ${String(centerValue ?? format(total)).length > 6 ? 'text-base' : 'text-2xl'}`}>{centerValue ?? format(total)}</text>
         <text x={c} y={c + 17} textAnchor="middle" className="fill-slate-500 text-[11px]">{centerLabel}</text>
       </svg>
-      <ul className="w-full space-y-1.5 text-sm">
+      <ul className="w-full min-w-0 space-y-1.5 text-sm">
         {data.map((d) => (
           <li key={d.key ?? d.label}>
-            <button type="button" disabled={!onSelect || !d.value} onClick={() => onSelect?.(d)} className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left enabled:hover:bg-slate-50">
-              <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: d.color }} aria-hidden="true" />
-              <span className="truncate text-ink">{d.label}</span>
-              <span className="ml-auto whitespace-nowrap tabular-nums text-slate-500">{format(d.value)} · {share(d.value, total)}</span>
+            <button type="button" disabled={!onSelect || !d.value} onClick={() => onSelect?.(d)} className="flex w-full items-start gap-2 rounded px-1 py-0.5 text-left enabled:hover:bg-slate-50">
+              <span className="mt-1 h-3 w-3 shrink-0 rounded-sm" style={{ background: d.color }} aria-hidden="true" />
+              <span className="min-w-0 flex-1 break-words text-ink">{d.label}</span>
+              <span className="shrink-0 whitespace-nowrap tabular-nums text-slate-500">{format(d.value)} · {share(d.value, total)}</span>
             </button>
           </li>
         ))}

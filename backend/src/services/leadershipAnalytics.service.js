@@ -484,6 +484,47 @@ async function syncRegistrantsAsGuests(event, requester, registrationRecords) {
   return result.imported;
 }
 
+
+/** Some registrants typed their PIN code into the City box (and the street into ZIP). For those rows the
+ * city is taken from their own address text, but only when it names a city that other registrants entered
+ * properly; otherwise the row is labelled "PIN 500039" rather than guessing. The PIN is kept as "PIN Code". */
+function repairCities(records) {
+  const isPin = (value) => /^\d{6}$/.test(value);
+  const spelling = new Map(); // lower-case city -> most used spelling
+  const counts = new Map();
+  for (const record of records) {
+    const city = String(record.City || '').trim();
+    if (!city || /\d/.test(city)) continue;
+    const key = city.toLowerCase();
+    counts.set(`${key}|${city}`, (counts.get(`${key}|${city}`) || 0) + 1);
+  }
+  for (const [pair, n] of counts) {
+    const [key, city] = pair.split('|');
+    if (!spelling.has(key) || n > spelling.get(key).n) spelling.set(key, { city, n });
+  }
+  const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const patterns = [...spelling.keys()].sort((a, b) => b.length - a.length)
+    .map((key) => ({ key, re: new RegExp(`(^|[^a-z])${escape(key)}([^a-z]|$)`) }));
+  // PIN -> city, from registrants who filled both boxes correctly (only when they all agree).
+  const pinCities = new Map();
+  for (const record of records) {
+    const city = String(record.City || '').trim();
+    const pin = String(record.Address || '').match(/(^|\D)(\d{6})(\D|$)/)?.[2];
+    if (!pin || !city || /\d/.test(city)) continue;
+    if (!pinCities.has(pin)) pinCities.set(pin, new Set());
+    pinCities.get(pin).add(spelling.get(city.toLowerCase())?.city || city);
+  }
+  return records.map((record) => {
+    const city = String(record.City || '').trim();
+    if (!isPin(city)) return record;
+    const address = String(record.Address || '').toLowerCase();
+    const match = patterns.find(({ re }) => re.test(address));
+    const samePin = pinCities.get(city);
+    const resolved = match ? spelling.get(match.key).city : samePin?.size === 1 ? [...samePin][0] : null;
+    return { ...record, City: resolved || `PIN ${city}`, 'PIN Code': city };
+  });
+}
+
 async function getLeadershipAnalyticsData({ eventId, requester }) {
   const event = await getManagedEvent(eventId, requester);
   const formsUrl = event.zoho_forms_report_url;
@@ -502,7 +543,7 @@ async function getLeadershipAnalyticsData({ eventId, requester }) {
   ]);
   const tag = (records, label) => records.map((record) => ({ ...record, 'Data Source': label }));
   const registrations = mergeUploaded(
-    tag(registrationRecords.map(flattenZohoRecord), 'Zoho Forms link'),
+    tag(repairCities(registrationRecords.map(flattenZohoRecord)), 'Zoho Forms link'),
     tag(uploaded.registrations, 'Uploaded file'),
   );
   const checkIns = mergeUploaded(
@@ -537,6 +578,7 @@ module.exports = {
   fetchPublicFormsRecords,
   fetchPublicCreatorRecords,
   mergeUploaded,
+  repairCities,
   markZohoCheckIns,
   syncRegistrantsAsGuests,
   loadUploadedEntries,
