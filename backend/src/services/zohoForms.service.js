@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { uploadAsCsv } = require('../utils/spreadsheetUpload');
 const { Readable } = require('stream');
 const csv = require('csv-parser');
 const db = require('../config/db');
@@ -92,7 +93,11 @@ function extractGuest(entry) {
 function entryExternalId(entry, guest) {
   const idKey = Object.keys(entry).find((key) => /^(entry|record|submission|response)?id$|^zfentryid$/.test(normaliseKey(key)));
   if (idKey && entry[idKey]) return `id:${entry[idKey]}`.slice(0, 300);
-  if (guest) return `email:${guest.email}`;
+  if (guest) {
+    // Check-in exports list the same person once per scan: keep scans at different times apart.
+    const timeKey = Object.keys(entry).find((key) => ['addedtime', 'checkintime'].includes(normaliseKey(key)));
+    return timeKey && entry[timeKey] ? `email:${guest.email}@${entry[timeKey]}`.slice(0, 300) : `email:${guest.email}`;
+  }
   const canonical = JSON.stringify(Object.entries(entry).sort(([a], [b]) => a.localeCompare(b)));
   return `hash:${crypto.createHash('sha256').update(canonical).digest('hex')}`;
 }
@@ -162,9 +167,9 @@ function parseCsvBuffer(buffer) {
 
 async function importEntriesCsv({ eventId, requester, file }) {
   await getManagedEvent(eventId, requester);
-  if (!file) throw new AppError(400, 'Attach the Zoho Forms CSV export in the field named "file"');
-  const rows = (await parseCsvBuffer(file.buffer)).map(flattenEntry);
-  if (!rows.length) throw new AppError(400, 'The CSV has no entries');
+  if (!file) throw new AppError(400, 'Attach the Zoho Forms export (CSV or .xlsx) in the field named "file"');
+  const rows = (await parseCsvBuffer(await uploadAsCsv(file))).map(flattenEntry);
+  if (!rows.length) throw new AppError(400, 'The file has no entries');
 
   const { stored, guests } = await storeEntries(eventId, rows);
   const guestResult = guests.length

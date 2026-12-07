@@ -7,6 +7,7 @@ import { Shell } from '../../../components/Shell';
 import { Empty, ErrorState, Loading } from '../../../components/States';
 import { GoogleSheetCard } from '../../../components/GoogleSheetCard';
 import { ZohoFormsCard } from '../../../components/ZohoFormsCard';
+import { DataSourcesPanel } from '../../../components/DataSourcesPanel';
 import { EventAnalytics } from '../../../components/analytics/EventAnalytics';
 import { LeadershipAnalytics } from '../../../components/analytics/LeadershipAnalytics';
 import { api, downloadFile, jsonBody } from '../../../lib/api';
@@ -27,6 +28,8 @@ function EventDetailContent() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [importing, setImporting] = useState(false);
+  const [uploadedRows, setUploadedRows] = useState(0);
+  const [sourcesVersion, setSourcesVersion] = useState(0);
   const [exporting, setExporting] = useState(false);
 
   const load = useCallback(async () => {
@@ -62,7 +65,7 @@ function EventDetailContent() {
     event.preventDefault();
     const file = fileRef.current?.files?.[0];
     if (!file) {
-      setError('Choose a CSV file first.');
+      setError('Choose a CSV or Excel (.xlsx) file first.');
       return;
     }
 
@@ -154,18 +157,35 @@ function EventDetailContent() {
         </div>
       </section>
 
+      <DataSourcesPanel
+        event={event}
+        onChanged={({ uploadedRows: rows }) => {
+          if (rows !== null && rows !== undefined) setUploadedRows(rows);
+          setSourcesVersion((value) => value + 1);
+          load();
+        }}
+      />
+
+      {(event.zohoFormsReportUrl || event.zohoCreatorReportUrl || uploadedRows > 0) && (
+        <LeadershipAnalytics
+          key={`${event.id}-${event.zohoFormsReportUrl}-${event.zohoCreatorReportUrl}-${sourcesVersion}`}
+          eventId={event.id}
+          eventName={event.name}
+        />
+      )}
+
       {event.googleSheet?.spreadsheetId && <EventAnalytics key={`${event.id}-${event.googleSheet.spreadsheetId}`} eventId={event.id} eventName={event.name} />}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="card">
           <h2 className="font-semibold">Import guests</h2>
           <p className="mt-1 text-sm text-slate-500">
-            CSV headers must be <code>name,email</code>; 10,000 rows / 2 MB maximum.
+            CSV or Excel (.xlsx) with header row <code>name</code>, <code>email</code>; 10,000 rows / 2 MB maximum.
           </p>
           <form onSubmit={importCsv} className="mt-4 flex flex-wrap gap-3">
-            <input ref={fileRef} className="block max-w-full text-sm" type="file" accept=".csv,text/csv" />
+            <input ref={fileRef} className="block max-w-full text-sm" type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
             <button className="button" disabled={importing}>
-              {importing ? 'Importing…' : 'Import CSV'}
+              {importing ? 'Importing…' : 'Import file'}
             </button>
           </form>
         </section>
@@ -199,10 +219,6 @@ function EventDetailContent() {
       <GoogleSheetCard event={event} onRefresh={load} onNotice={setNotice} onError={setError} />
 
       <ZohoFormsCard event={event} onGuestsChanged={load} />
-
-      {event.zohoFormsReportUrl && event.zohoCreatorReportUrl && (
-        <LeadershipAnalytics key={`${event.id}-${event.zohoFormsReportUrl}-${event.zohoCreatorReportUrl}`} eventId={event.id} eventName={event.name} />
-      )}
 
       <section className="card">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -290,7 +306,7 @@ function EventDetailContent() {
           </>
         ) : (
           <div className="mt-4">
-            <Empty>{guestSearch ? 'No attendees match this search.' : 'No guests yet. Import a CSV to issue passes.'}</Empty>
+            <Empty>{guestSearch ? 'No attendees match this search.' : 'No guests yet. Import a CSV or Excel file to issue passes.'}</Empty>
           </div>
         )}
       </section>

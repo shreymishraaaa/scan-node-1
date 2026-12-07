@@ -303,6 +303,23 @@ export function LeadershipAnalytics({ eventId, eventName }) {
   const came = (row) => checkInByRegistration.has(row.id);
   const pickRegs = (title, test) => setSelection({ title, kind: 'registrations', rows: regs.filter(test) });
   const pickChecks = (title, test) => setSelection({ title, kind: 'checkins', rows: filtered.checkIns.filter(test) });
+  // ---- combined view: the three sources analysed together
+  const sourceOf = (row) => row.raw?.['Data Source'] || 'Zoho link';
+  const fromUpload = (row) => sourceOf(row) === 'Uploaded file';
+  const src = source.sources || { uploadedRegistrations: { duplicates: 0 }, uploadedCheckIns: { duplicates: 0 } };
+  const sourceSeries = [
+    { key: 'link', label: 'From Zoho links', color: COLORS.s1, values: [regs.filter((r) => !fromUpload(r)).length, filtered.checkIns.filter((r) => !fromUpload(r)).length] },
+    { key: 'upload', label: 'New from uploaded files', color: COLORS.s2, values: [regs.filter(fromUpload).length, filtered.checkIns.filter(fromUpload).length] },
+    { key: 'dup', label: 'Uploaded rows already in links (not counted again)', color: COLORS.muted, values: [src.uploadedRegistrations.duplicates, src.uploadedCheckIns.duplicates] },
+  ];
+  const multiDay = regs.filter((row) => (checkInByRegistration.get(row.id)?.days.length || 0) >= 2);
+  const journey = [
+    { key: 'registered', label: 'Registered', value: regs.length, test: () => true },
+    { key: 'once', label: 'Checked in at least once', value: regs.filter(came).length, test: came },
+    { key: 'multi', label: 'Checked in on 2+ days', value: multiDay.length, test: (row) => (checkInByRegistration.get(row.id)?.days.length || 0) >= 2 },
+    { key: 'never', label: 'Registered but never checked in', value: regs.filter((row) => !came(row)).length, test: (row) => !came(row) },
+  ];
+  const daySourceRows = [1, 2, 3, 4].map((day) => filtered.checkIns.filter((row) => row.day === day));
   const accYes = new Set(filtered.accommodation.yes.map((row) => row.id));
   const accNo = new Set(filtered.accommodation.no.map((row) => row.id));
   const matchLabel = (row) => (row.registrationId ? `Matched by ${row.matchMethod}` : 'No registration found');
@@ -372,10 +389,29 @@ export function LeadershipAnalytics({ eventId, eventName }) {
           <div>
             <h2 className="text-xl font-semibold text-ink">Leadership Circle analytics</h2>
             <p className="text-sm text-slate-500">
-              Live data from the saved Zoho Forms and Creator reports for <strong className="text-ink">{eventName}</strong>.
+              Combined data for <strong className="text-ink">{eventName}</strong>: the Zoho Forms registration link, the Zoho Creator check-in link and any uploaded CSV / Excel files, with duplicates removed.
             </p>
+            {source.sources && (
+              <ul className="mt-2 grid gap-1 text-xs text-slate-600 sm:grid-cols-3">
+                <li className="rounded-lg bg-slate-50 px-2 py-1"><strong className="text-ink">Registration link:</strong> {number(source.sources.registrationLink)} rows</li>
+                <li className="rounded-lg bg-slate-50 px-2 py-1"><strong className="text-ink">Check-in link:</strong> {number(source.sources.checkInLink)} rows</li>
+                <li className="rounded-lg bg-slate-50 px-2 py-1">
+                  <strong className="text-ink">Uploaded files:</strong>{' '}
+                  {source.sources.uploadedRegistrations.rows + source.sources.uploadedCheckIns.rows === 0 ? 'none' : (
+                    <>
+                      {[
+                        source.sources.uploadedRegistrations.rows ? `${number(source.sources.uploadedRegistrations.rows)} registration rows (+${number(source.sources.uploadedRegistrations.added)} new)` : null,
+                        source.sources.uploadedCheckIns.rows ? `${number(source.sources.uploadedCheckIns.rows)} check-in rows (+${number(source.sources.uploadedCheckIns.added)} new)` : null,
+                      ].filter(Boolean).join(' · ')}
+                      {source.sources.uploadedRegistrations.duplicates + source.sources.uploadedCheckIns.duplicates > 0
+                        && `; ${number(source.sources.uploadedRegistrations.duplicates + source.sources.uploadedCheckIns.duplicates)} already in the links`}
+                    </>
+                  )}
+                </li>
+              </ul>
+            )}
             <p className="mt-1 text-xs text-slate-500">
-              Updated {new Date(source.fetchedAt).toLocaleString()} · refreshes every {REFRESH_MS / 1000}s · registration source {number(analysis.summary.rawRegistrations)} rows · check-in source {number(analysis.checkIns.length)} rows
+              Updated {new Date(source.fetchedAt).toLocaleString()} · refreshes every {REFRESH_MS / 1000}s · combined: {number(analysis.summary.rawRegistrations)} registration rows · {number(analysis.checkIns.length)} check-in rows
             </p>
             {showError && <p className="mt-1 text-xs text-rose-700">Refresh failed: {error}. Showing the last successful data.</p>}
           </div>
@@ -432,6 +468,43 @@ export function LeadershipAnalytics({ eventId, eventName }) {
         <Kpi label="Welcome kits given" value={number(metrics.totalWelcomeKitsGiven)} note={`${percent(metrics.welcomeKitPercent)} of check-in rows with known kit status`} />
         <Kpi label="Unique checked-in visitors" value={number(metrics.uniqueCheckedInVisitors)} />
         <Kpi label="All first 3 days" value={number(metrics.allThreeDays.length)} note={`Day 4 visitors: ${number(metrics.dayFourVisitors.length)}`} />
+      </section>
+
+      <h3 className="pt-2 text-lg font-semibold text-ink">Combined view: registrations + check-ins + uploaded files</h3>
+      <section className="grid gap-4 lg:grid-cols-3">
+        <ChartCard title="Rows contributed by each source">
+          <LegendColumns
+            categories={['Registrations', 'Check-ins']}
+            stacked
+            onSelect={(i, key) => {
+              if (key === 'dup') return;
+              const test = key === 'upload' ? fromUpload : (row) => !fromUpload(row);
+              const label = key === 'upload' ? 'new from uploaded files' : 'from Zoho links';
+              if (i === 0) pickRegs(`Registrations ${label}`, test);
+              else pickChecks(`Check-ins ${label}`, test);
+            }}
+            series={sourceSeries}
+          />
+        </ChartCard>
+        <ChartCard title="Registration to check-in journey">
+          <HBars
+            data={journey}
+            total={regs.length}
+            onSelect={(d) => pickRegs(d.label, d.test)}
+          />
+        </ChartCard>
+        <ChartCard title="Check-ins per day by source">
+          <LegendColumns
+            categories={['Day 1', 'Day 2', 'Day 3', 'Day 4']}
+            stacked
+            onSelect={(i, key) => pickChecks(`Day ${i + 1} check-ins ${key === 'upload' ? 'from uploaded files' : 'from the Zoho Creator link'}`,
+              (row) => row.day === i + 1 && (key === 'upload' ? fromUpload(row) : !fromUpload(row)))}
+            series={[
+              { key: 'link', label: 'Zoho Creator link', color: COLORS.s1, values: daySourceRows.map((rows) => rows.filter((r) => !fromUpload(r)).length) },
+              { key: 'upload', label: 'Uploaded files', color: COLORS.s2, values: daySourceRows.map((rows) => rows.filter(fromUpload).length) },
+            ]}
+          />
+        </ChartCard>
       </section>
 
       <section className="grid gap-4 lg:grid-cols-2">

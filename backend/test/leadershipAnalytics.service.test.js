@@ -99,3 +99,26 @@ test('requires a configured Forms ID when the report name matches multiple forms
     global.fetch = originalFetch;
   }
 });
+
+test('uploaded files merge into the live data without double counting', () => {
+  const { mergeUploaded, isCheckInEntry, timeKey } = require('../src/services/leadershipAnalytics.service');
+  assert.equal(timeKey('03-Dec-2026 08:20:29'), '2026-12-03 08:20');
+  assert.equal(timeKey('2026-12-03T08:20:29.000Z'), '2026-12-03 08:20');
+  assert.equal(timeKey('2026-12-03 08:20:29'), '2026-12-03 08:20');
+  const live = [
+    { ID: '1', Email: 'a@x.com', Added_Time: '03-Dec-2026 08:20:29', Verified_By: 'N' },
+    { ID: '2', Email: 'b@x.com', Added_Time: '04-Dec-2026 09:00:00', Verified_By: 'N' },
+  ];
+  const uploaded = [
+    { Email: 'A@x.com', 'Added Time': '2026-12-03 08:20:29', 'Verified By': 'N' }, // same scan
+    { Email: 'a@x.com', 'Added Time': '2026-12-05 10:00:00', 'Verified By': 'N' }, // a later scan: new
+    { Email: 'c@x.com', 'Added Time': '2026-12-05 11:00:00', 'Verified By': 'N' }, // only in the file: new
+    { Email: 'c@x.com', 'Added Time': '2026-12-05 11:00:00', 'Verified By': 'N' }, // repeated in the file
+  ];
+  assert.ok(uploaded.every(isCheckInEntry));
+  assert.equal(isCheckInEntry({ Email: 'a@x.com', 'Payment Status': 'Completed' }), false);
+  const merged = mergeUploaded(live, uploaded);
+  assert.equal(merged.records.length, 4);
+  assert.equal(merged.added, 2);
+  assert.equal(merged.duplicates, 2);
+});

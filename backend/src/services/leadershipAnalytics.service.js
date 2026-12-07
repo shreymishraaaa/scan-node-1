@@ -1,3 +1,4 @@
+const db = require('../config/db');
 const AppError = require('../utils/AppError');
 const { isZohoCreatorReportUrl, isZohoFormsUrl } = require('../utils/zohoFormsUrl');
 const { getManagedEvent } = require('./event.service');
@@ -346,21 +347,116 @@ function flattenZohoRecord(record) {
   return flat;
 }
 
+
+// ---- Uploaded files (CSV / Excel imports stored in form_entries) as a third source ----
+const normKey = (key) => String(key).toLowerCase().replace(/[^a-z0-9]/g, '');
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+
+function pick(record, test) {
+  const key = Object.keys(record).find((k) => test(normKey(k)));
+  const value = key ? record[key] : '';
+  return value == null ? '' : String(value).trim();
+}
+
+/** "2026-12-03T08:20:29.000Z", "2026-12-03 08:20:29" and "03-Dec-2026 08:20:29" all -> "2026-12-03 08:20". */
+function timeKey(value) {
+  const raw = String(value || '');
+  let m = raw.match(/(20\d{2})-(\d{1,2})-(\d{1,2})[T\s]+(\d{1,2}):(\d{2})/);
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')} ${m[4].padStart(2, '0')}:${m[5]}`;
+  m = raw.match(/(\d{1,2})[-\s/]([A-Za-z]{3})[A-Za-z]*[-\s/](20\d{2})\s+(\d{1,2}):(\d{2})/);
+  if (m && MONTHS[m[2].toLowerCase()]) {
+    return `${m[3]}-${String(MONTHS[m[2].toLowerCase()]).padStart(2, '0')}-${m[1].padStart(2, '0')} ${m[4].padStart(2, '0')}:${m[5]}`;
+  }
+  return '';
+}
+
+function recordIdentity(record) {
+  const email = pick(record, (k) => k === 'email' || k === 'emailaddress' || k === 'emailid' || k.endsWith('email')).toLowerCase();
+  if (email) return `email:${email}`;
+  const phone = pick(record, (k) => /phone|mobile|contactnumber/.test(k) && !/countrycode|isocode/.test(k)).replace(/\D/g, '').slice(-10);
+  if (phone) return `phone:${phone}`;
+  const name = pick(record, (k) => k === 'name' || k === 'fullname').toLowerCase().replace(/[^a-z]/g, '');
+  return name ? `name:${name}` : '';
+}
+const recordTime = (record) => timeKey(pick(record, (k) => ['addedtime', 'addedat', 'checkintime', 'submittedtime', 'submittedat', 'createdtime'].includes(k)));
+const recordId = (record) => pick(record, (k) => ['entryid', 'id', 'recordid', 'zfentryid'].includes(k));
+
+/** Check-in exports carry check-in-only columns; everything else is treated as a registration. */
+const isCheckInEntry = (record) => Object.keys(record).some((k) => ['verifiedby', 'welcomekitgiven', 'welcomekit', 'checkindescription'].includes(normKey(k)));
+
+/** Adds uploaded rows that the live report does not already contain. A row is a duplicate when it has the
+ * same entry ID, or the same person (email, else phone, else name) at the same minute; when either side has
+ * no time, the same person counts as the same record. */
+function mergeUploaded(liveRecords, uploadedRecords) {
+  const ids = new Set(liveRecords.map(recordId).filter(Boolean));
+  const times = new Map();
+  const add = (record) => {
+    const who = recordIdentity(record);
+    if (!who) return;
+    if (!times.has(who)) times.set(who, new Set());
+    times.get(who).add(recordTime(record));
+  };
+  liveRecords.forEach(add);
+  const added = [];
+  let duplicates = 0;
+  for (const record of uploadedRecords) {
+    const who = recordIdentity(record);
+    const when = recordTime(record);
+    const seen = times.get(who);
+    const duplicate = (recordId(record) && ids.has(recordId(record)))
+      || (who && seen && (!when || seen.has(when) || seen.has('')));
+    if (duplicate) duplicates += 1;
+    else {
+      added.push(record);
+      add(record);
+    }
+  }
+  return { records: [...liveRecords, ...added], added: added.length, duplicates };
+}
+
+async function loadUploadedEntries(eventId) {
+  const { rows } = await db.query('SELECT data FROM form_entries WHERE event_id = $1 ORDER BY id', [eventId]);
+  const entries = rows.map((row) => row.data).filter((data) => data && typeof data === 'object');
+  return {
+    checkIns: entries.filter(isCheckInEntry),
+    registrations: entries.filter((entry) => !isCheckInEntry(entry)),
+  };
+}
+
 async function getLeadershipAnalyticsData({ eventId, requester }) {
   const event = await getManagedEvent(eventId, requester);
-  if (!event.zoho_forms_report_url || !event.zoho_creator_report_url) {
-    throw new AppError(400, 'Save both the Zoho Forms registration report and Zoho Creator check-in report on this event first');
+  const formsUrl = event.zoho_forms_report_url;
+  const creatorUrl = event.zoho_creator_report_url;
+  const uploaded = await loadUploadedEntries(eventId);
+  if (!formsUrl && !creatorUrl && !uploaded.registrations.length && !uploaded.checkIns.length) {
+    throw new AppError(400, 'Add the Zoho registration link, the Zoho check-in link or an .xlsx file first');
   }
-  const formsPublic = isPublicFormsReport(event.zoho_forms_report_url);
-  const creatorPublic = isPublicCreatorReport(event.zoho_creator_report_url);
+  // Each source is optional: the dashboard analyses whatever has been provided.
+  const formsPublic = !formsUrl || isPublicFormsReport(formsUrl);
+  const creatorPublic = !creatorUrl || isPublicCreatorReport(creatorUrl);
   const access = formsPublic && creatorPublic ? null : await getZohoAccess();
   const [registrationRecords, checkInRecords] = await Promise.all([
-    formsPublic ? fetchPublicFormsRecords(event.zoho_forms_report_url) : fetchFormsRecords(event.zoho_forms_report_url, access),
-    creatorPublic ? fetchPublicCreatorRecords(event.zoho_creator_report_url) : fetchCreatorRecords(event.zoho_creator_report_url, access),
+    !formsUrl ? [] : isPublicFormsReport(formsUrl) ? fetchPublicFormsRecords(formsUrl) : fetchFormsRecords(formsUrl, access),
+    !creatorUrl ? [] : isPublicCreatorReport(creatorUrl) ? fetchPublicCreatorRecords(creatorUrl) : fetchCreatorRecords(creatorUrl, access),
   ]);
+  const tag = (records, label) => records.map((record) => ({ ...record, 'Data Source': label }));
+  const registrations = mergeUploaded(
+    tag(registrationRecords.map(flattenZohoRecord), 'Zoho Forms link'),
+    tag(uploaded.registrations, 'Uploaded file'),
+  );
+  const checkIns = mergeUploaded(
+    tag(checkInRecords.map(flattenZohoRecord), 'Zoho Creator link'),
+    tag(uploaded.checkIns, 'Uploaded file'),
+  );
   return {
-    registrationRecords: registrationRecords.map(flattenZohoRecord),
-    checkInRecords: checkInRecords.map(flattenZohoRecord),
+    registrationRecords: registrations.records,
+    checkInRecords: checkIns.records,
+    sources: {
+      registrationLink: registrationRecords.length,
+      checkInLink: checkInRecords.length,
+      uploadedRegistrations: { rows: uploaded.registrations.length, added: registrations.added, duplicates: registrations.duplicates },
+      uploadedCheckIns: { rows: uploaded.checkIns.length, added: checkIns.added, duplicates: checkIns.duplicates },
+    },
     fetchedAt: new Date().toISOString(),
   };
 }
@@ -374,4 +470,7 @@ module.exports = {
   labelFormsRecord,
   fetchPublicFormsRecords,
   fetchPublicCreatorRecords,
+  mergeUploaded,
+  isCheckInEntry,
+  timeKey,
 };

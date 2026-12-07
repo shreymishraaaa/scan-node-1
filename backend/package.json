@@ -8,7 +8,8 @@
     "dev": "nodemon src/server.js",
     "seed:super-admin": "node src/scripts/seedSuperAdmin.js",
     "check:zoho": "node src/scripts/checkZoho.js",
-    "zoho:auth": "node src/scripts/zohoAuth.js"
+    "zoho:auth": "node src/scripts/zohoAuth.js",
+    "db:migrate": "node src/scripts/migrate.js"
   },
   "keywords": [
     "scannode",
@@ -24,6 +25,7 @@
     "cors": "^2.8.6",
     "csv-parser": "^3.2.1",
     "dotenv": "^18.0.10",
+    "exceljs": "^4.4.0",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",

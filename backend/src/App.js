@@ -82,7 +82,7 @@ app.use((err, req, res, next) => {
     ? err.message
     : err.type === 'entity.parse.failed' ? 'Malformed JSON request'
     : err.code === '23514' ? 'Invalid request data'
-    : statusCode === 413 ? 'The uploaded file is too large (CSV import: 2 MB, Zoho Forms export: 5 MB)'
+    : statusCode === 413 ? 'The uploaded file is too large (guest import: 2 MB, Zoho Forms export: 5 MB)'
     : statusCode === 409 ? 'A record with those values already exists'
     : err.code === '42P01' ? 'Database is missing a table: apply the latest SQL files in database/migrations'
     : 'Internal server error';

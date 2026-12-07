@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, jsonBody } from '../lib/api';
+import { api } from '../lib/api';
 import { SheetCharts } from './SheetCharts';
 
 // New Zoho Forms entries arrive by webhook, so a 10s refresh shows them almost live.
@@ -9,7 +9,6 @@ const REFRESH_MS = 10_000;
 
 export function ZohoFormsCard({ event, onGuestsChanged }) {
   const eventId = event.id;
-  const fileRef = useRef(null);
   const [status, setStatus] = useState(null);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -18,18 +17,14 @@ export function ZohoFormsCard({ event, onGuestsChanged }) {
   const [copied, setCopied] = useState(false);
   const [showSetup, setShowSetup] = useState(false);
   const [search, setSearch] = useState('');
-  const [reportUrl, setReportUrl] = useState(event.zohoFormsReportUrl || '');
   const [savedReportUrl, setSavedReportUrl] = useState(event.zohoFormsReportUrl || '');
-  const [creatorReportUrl, setCreatorReportUrl] = useState(event.zohoCreatorReportUrl || '');
   const [savedCreatorReportUrl, setSavedCreatorReportUrl] = useState(event.zohoCreatorReportUrl || '');
   const lastCount = useRef(null);
   // Kept in a ref so a new callback from the page (e.g. on guest search) doesn't restart polling.
   const guestsChanged = useRef(onGuestsChanged);
   useEffect(() => { guestsChanged.current = onGuestsChanged; }, [onGuestsChanged]);
   useEffect(() => {
-    setReportUrl(event.zohoFormsReportUrl || '');
     setSavedReportUrl(event.zohoFormsReportUrl || '');
-    setCreatorReportUrl(event.zohoCreatorReportUrl || '');
     setSavedCreatorReportUrl(event.zohoCreatorReportUrl || '');
   }, [event.id, event.zohoFormsReportUrl, event.zohoCreatorReportUrl]);
 
@@ -77,63 +72,6 @@ export function ZohoFormsCard({ event, onGuestsChanged }) {
     } catch { /* clipboard blocked */ }
   }
 
-  async function uploadCsv(event) {
-    event.preventDefault();
-    const file = fileRef.current?.files?.[0];
-    if (!file) return setError('Choose the CSV file exported from Zoho Forms.');
-    const body = new FormData();
-    body.append('file', file);
-    setBusy('upload');
-    setError('');
-    setNotice('');
-    try {
-      const result = await api(`/events/${eventId}/zoho-forms/import`, { method: 'POST', body });
-      setNotice(
-        `Imported ${result.entries} entr${result.entries === 1 ? 'y' : 'ies'}. `
-        + `${result.guestsImported} new guest${result.guestsImported === 1 ? '' : 's'} added`
-        + (result.guestsAlreadyExisting ? `, ${result.guestsAlreadyExisting} already on the list` : '')
-        + (result.withoutNameOrEmail ? `; ${result.withoutNameOrEmail} without a valid name/email (kept for analytics only).` : '.')
-      );
-      if (fileRef.current) fileRef.current.value = '';
-      await load();
-      guestsChanged.current?.();
-    } catch (caught) {
-      setError(caught.message);
-    } finally {
-      setBusy('');
-    }
-  }
-
-  async function saveReportUrl(submitEvent, provider) {
-    submitEvent.preventDefault();
-    const isCreator = provider === 'creator';
-    const field = isCreator ? 'zohoCreatorReportUrl' : 'zohoFormsReportUrl';
-    const value = (isCreator ? creatorReportUrl : reportUrl).trim();
-    setBusy('report');
-    setError('');
-    setNotice('');
-    try {
-      const result = await api(`/events/${eventId}`, {
-        method: 'PATCH',
-        body: jsonBody({ [field]: value || null }),
-      });
-      const savedUrl = result.event[field] || '';
-      if (isCreator) {
-        setCreatorReportUrl(savedUrl);
-        setSavedCreatorReportUrl(savedUrl);
-      } else {
-        setReportUrl(savedUrl);
-        setSavedReportUrl(savedUrl);
-      }
-      setNotice(savedUrl ? 'Zoho report linked.' : 'Zoho report link removed.');
-      await guestsChanged.current?.();
-    } catch (caught) {
-      setError(caught.message);
-    } finally {
-      setBusy('');
-    }
-  }
-
   async function clearAll() {
     if (!window.confirm('Remove all stored Zoho Forms entries for this event? Guests already added stay on the guest list.')) return;
     setBusy('clear');
@@ -176,52 +114,12 @@ export function ZohoFormsCard({ event, onGuestsChanged }) {
           )}
         </div>
         <button type="button" className="text-sm font-semibold text-brand hover:underline" onClick={() => setShowSetup((value) => !value)}>
-          {showSetup ? 'Hide setup' : 'Setup / import'}
+          {showSetup ? 'Hide webhook setup' : 'Webhook setup'}
         </button>
       </div>
 
       {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700" role="alert">{error}</p>}
       {notice && <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800" role="status">{notice}</p>}
-
-      <form onSubmit={(submitEvent) => saveReportUrl(submitEvent, 'forms')} className="space-y-3 rounded-xl border border-slate-200 p-4 text-sm">
-        <div>
-          <label className="label" htmlFor="zoho-report-url">Public Zoho Forms registration report link</label>
-          <input
-            id="zoho-report-url"
-            className="input"
-            type="url"
-            inputMode="url"
-            placeholder="https://forms.zohopublic.com/…/report/…/reportperma/…"
-            value={reportUrl}
-            onChange={(inputEvent) => setReportUrl(inputEvent.target.value)}
-          />
-        </div>
-        <button className="button text-sm" disabled={Boolean(busy) || reportUrl.trim() === savedReportUrl}>
-          {busy === 'report' ? 'Saving…' : 'Save report link'}
-        </button>
-      </form>
-
-      <form onSubmit={(submitEvent) => saveReportUrl(submitEvent, 'creator')} className="space-y-3 rounded-xl border border-slate-200 p-4 text-sm">
-        <div>
-          <label className="label" htmlFor="zoho-creator-report-url">Public Zoho Creator check-in report link</label>
-          <input
-            id="zoho-creator-report-url"
-            className="input"
-            type="url"
-            inputMode="url"
-            placeholder="https://creatorapp.zohopublic.com/…/report-perma/…"
-            value={creatorReportUrl}
-            onChange={(inputEvent) => setCreatorReportUrl(inputEvent.target.value)}
-          />
-        </div>
-        <button className="button text-sm" disabled={Boolean(busy) || creatorReportUrl.trim() === savedCreatorReportUrl}>
-          {busy === 'report' ? 'Saving…' : 'Save report link'}
-        </button>
-      </form>
-
-      <p className="text-xs text-slate-500">
-        Embedded reports are read-only and do not import rows into ScanNode. Use CSV import or webhooks to add attendees.
-      </p>
 
       {[
         { url: savedReportUrl, title: 'Zoho Forms registration report', embeddable: true },
@@ -278,27 +176,25 @@ export function ZohoFormsCard({ event, onGuestsChanged }) {
             <p className="text-xs text-slate-500">Keep this URL private: anyone with it can add entries to this event.</p>
           </div>
 
-          <form onSubmit={uploadCsv} className="space-y-2 rounded-xl border border-slate-200 p-4 text-sm">
-            <p className="font-semibold text-ink">2. Existing entries (CSV export)</p>
-            <p className="text-slate-600">
-              In Zoho Forms open the report → <strong>Download</strong> / <strong>Export</strong> → CSV, then upload it here. Re-uploading is safe: entries are matched by entry ID or email.
-            </p>
-            <input ref={fileRef} className="block max-w-full text-sm" type="file" accept=".csv,text/csv" />
-            <div className="flex flex-wrap gap-2">
-              <button className="button text-sm" disabled={Boolean(busy)}>{busy === 'upload' ? 'Importing…' : 'Import CSV'}</button>
-              {status.entryCount > 0 && (
-                <button type="button" className="button-secondary text-sm" onClick={clearAll} disabled={Boolean(busy)}>
-                  {busy === 'clear' ? 'Removing…' : 'Remove all entries'}
-                </button>
-              )}
+          {status.entryCount > 0 && (
+            <div className="flex justify-end">
+              <button type="button" className="button-secondary text-sm" onClick={clearAll} disabled={Boolean(busy)}>
+                {busy === 'clear' ? 'Removing…' : 'Remove all entries'}
+              </button>
             </div>
-          </form>
+          )}
         </div>
       )}
 
       {data?.rows?.length > 0 && (
         <>
-          <SheetCharts rows={data.rows} columns={data.columns} />
+          {event.zohoFormsReportUrl && event.zohoCreatorReportUrl ? (
+            <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
+              These uploaded entries are analysed together with both Zoho links in the <strong className="text-ink">Leadership Circle analytics</strong> dashboard at the top of this page.
+            </p>
+          ) : (
+            <SheetCharts rows={data.rows} columns={data.columns} />
+          )}
           <div className="flex justify-end">
             <input
               className="input max-w-64"

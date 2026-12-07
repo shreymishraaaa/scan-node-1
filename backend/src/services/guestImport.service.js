@@ -5,6 +5,7 @@ const { z } = require('zod');
 const db = require('../config/db');
 const AppError = require('../utils/AppError');
 const { getManagedEvent, publicEvent } = require('./event.service');
+const { uploadAsCsv } = require('../utils/spreadsheetUpload');
 
 const MAX_GUEST_ROWS = 10000;
 const EXPECTED_HEADERS = ['name', 'email'];
@@ -29,14 +30,14 @@ function parseGuestCsv(buffer) {
       const validHeaders = headers.length === EXPECTED_HEADERS.length &&
         headers.every((header, index) => header === EXPECTED_HEADERS[index]);
       if (!validHeaders) {
-        parser.destroy(new AppError(400, 'CSV headers must be exactly: name,email'));
+        parser.destroy(new AppError(400, 'The header row must be exactly: name, email'));
       }
     });
 
     parser.on('data', (row) => {
       recordNumber += 1;
       if (recordNumber - 1 > MAX_GUEST_ROWS) {
-        parser.destroy(new AppError(400, `CSV may contain at most ${MAX_GUEST_ROWS} guest rows`));
+        parser.destroy(new AppError(400, `The file may contain at most ${MAX_GUEST_ROWS} guest rows`));
         return;
       }
 
@@ -54,7 +55,7 @@ function parseGuestCsv(buffer) {
         return;
       }
       if (seenEmails.has(parsed.data.email)) {
-        rejectedRows.push({ row: recordNumber, reason: 'Duplicate email in CSV' });
+        rejectedRows.push({ row: recordNumber, reason: 'Duplicate email in the file' });
         return;
       }
       seenEmails.add(parsed.data.email);
@@ -63,7 +64,7 @@ function parseGuestCsv(buffer) {
 
     parser.on('error', reject);
     parser.on('end', () => {
-      if (!headers) return reject(new AppError(400, 'CSV is empty or has no header row'));
+      if (!headers) return reject(new AppError(400, 'The file is empty or has no header row'));
       return resolve({ guests, rejectedRows });
     });
 
@@ -145,8 +146,8 @@ async function importGuestRows({ eventId, requester, guests, rejectedRows = [] }
 }
 
 async function importGuests({ eventId, requester, file }) {
-  if (!file) throw new AppError(400, 'Attach a CSV file in the multipart field named "file"');
-  const { guests, rejectedRows } = await parseGuestCsv(file.buffer);
+  if (!file) throw new AppError(400, 'Attach a CSV or Excel (.xlsx) file in the multipart field named "file"');
+  const { guests, rejectedRows } = await parseGuestCsv(await uploadAsCsv(file));
   return importGuestRows({ eventId, requester, guests, rejectedRows });
 }
 

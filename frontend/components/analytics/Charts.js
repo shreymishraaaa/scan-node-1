@@ -106,10 +106,10 @@ export function Donut({ data, centerValue, centerLabel, onSelect, format = (v) =
           const start = angle; angle += (d.value / total) * Math.PI * 2;
           const body = <TipBody color={d.color} label={d.label} lines={[`${format(d.value)} ${unit === 'money' ? '' : unit}`.trim(), `${share(d.value, total)} of total`, onSelect && 'Click to see members']} />;
           return visible.length === 1 ? (
-            <circle key={d.key} cx={c} cy={c} r={72} fill="none" stroke={d.color} strokeWidth={34} className={onSelect ? 'cursor-pointer' : ''} onClick={() => onSelect?.(d)} onMouseMove={show(body)} onMouseLeave={hide} />
+            <circle key={d.key ?? d.label} cx={c} cy={c} r={72} fill="none" stroke={d.color} strokeWidth={34} className={onSelect ? 'cursor-pointer' : ''} onClick={() => onSelect?.(d)} onMouseMove={show(body)} onMouseLeave={hide} />
           ) : (
             <path
-              key={d.key} d={arcPath(c, c, 90, 54, start, angle)} fill={d.color} stroke="#fff" strokeWidth={2}
+              key={d.key ?? d.label} d={arcPath(c, c, 90, 54, start, angle)} fill={d.color} stroke="#fff" strokeWidth={2}
               className={`transition-opacity hover:opacity-80 ${onSelect ? 'cursor-pointer' : ''}`}
               onClick={() => onSelect?.(d)} onMouseMove={show(body)} onMouseLeave={hide}
             />
@@ -120,7 +120,7 @@ export function Donut({ data, centerValue, centerLabel, onSelect, format = (v) =
       </svg>
       <ul className="w-full space-y-1.5 text-sm">
         {data.map((d) => (
-          <li key={d.key}>
+          <li key={d.key ?? d.label}>
             <button type="button" disabled={!onSelect || !d.value} onClick={() => onSelect?.(d)} className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left enabled:hover:bg-slate-50">
               <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: d.color }} aria-hidden="true" />
               <span className="truncate text-ink">{d.label}</span>
@@ -145,7 +145,7 @@ export function HBars({ data, onSelect, format = (v) => v, color = COLORS.s1, to
     <div className="relative" data-tip-root>
       <ul className={`space-y-2.5 ${maxHeight ? 'overflow-y-auto pr-2' : ''}`} style={maxHeight ? { maxHeight } : undefined} data-pdf-expand={maxHeight ? '' : undefined}>
         {data.map((d) => (
-          <li key={d.key}>
+          <li key={d.key ?? d.label}>
             <button
               type="button"
               disabled={!onSelect}
