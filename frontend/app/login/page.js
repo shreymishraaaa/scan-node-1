@@ -13,7 +13,8 @@ const initialAttendeeSignup = { name: '', email: '', password: '', code: '' };
 export default function LoginPage() {
   const router = useRouter();
   const { user, loading, refresh } = useAuth();
-  const [accountType, setAccountType] = useState('volunteer');
+  // Sign in needs no account type: the account's own role decides where the user lands.
+  const [signupAs, setSignupAs] = useState('attendee');
   const [flow, setFlow] = useState('login');
   const [staffLogin, setStaffLogin] = useState(initialStaffLogin);
   const [staffSignup, setStaffSignup] = useState(initialStaffSignup);
@@ -48,23 +49,7 @@ export default function LoginPage() {
     setBusy(true);
     clearStatus();
     try {
-      await finishLogin('/auth/login', { ...staffLogin, role: accountType });
-    } catch (caught) {
-      setError(caught.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function attendeePasswordSignIn(event) {
-    event.preventDefault();
-    setBusy(true);
-    clearStatus();
-    try {
-      await finishLogin('/attendee-auth/login', {
-        email: attendeeLogin.email,
-        password: attendeeLogin.password,
-      });
+      await finishLogin('/auth/login', staffLogin);
     } catch (caught) {
       setError(caught.message);
     } finally {
@@ -155,7 +140,7 @@ export default function LoginPage() {
     event.preventDefault();
     setBusy(true);
     clearStatus();
-    const body = { ...staffSignup, role: accountType };
+    const body = { ...staffSignup, role: 'volunteer' };
     try {
       await finishLogin('/auth/signup', body);
     } catch (caught) {
@@ -165,42 +150,17 @@ export default function LoginPage() {
     }
   }
 
-  const isAttendee = accountType === 'attendee';
-  const selectedStaffName = accountType === 'super_admin'
-    ? 'Super Admin'
-    : accountType === 'admin' ? 'Admin' : 'Volunteer';
-
   return (
     <main className="grid min-h-screen place-items-center bg-gradient-to-br from-mist to-slate-100 p-4">
       <section className="w-full max-w-md rounded-3xl bg-white p-7 shadow-xl shadow-slate-300/40">
         <p className="text-center text-3xl font-bold text-brand">ScanNode</p>
         <p className="mt-1 text-center text-slate-500">Event passes and check-in</p>
 
-        <div className="mt-7">
-          <label className="label" htmlFor="account-type">Account type</label>
-          <select
-            id="account-type"
-            className="input"
-            value={accountType}
-            onChange={(event) => {
-              setAccountType(event.target.value);
-              setAttendeeOtpSent(false);
-              setSignupOtpSent(false);
-              clearStatus();
-            }}
-          >
-            <option value="super_admin">Super Admin</option>
-            <option value="admin">Admin</option>
-            <option value="volunteer">Volunteer</option>
-            <option value="attendee">Attendee</option>
-          </select>
-        </div>
-
-        <div className="mt-4 grid grid-cols-2 rounded-xl bg-slate-100 p-1">
+        <div className="mt-7 grid grid-cols-2 rounded-xl bg-slate-100 p-1">
           <button
             type="button"
             className={`rounded-lg py-2 text-sm font-semibold ${flow === 'login' ? 'bg-white text-brand shadow-sm' : 'text-slate-500'}`}
-            onClick={() => { setFlow('login'); setAttendeeOtpSent(false); setSignupOtpSent(false); clearStatus(); }}
+            onClick={() => { setFlow('login'); setAttendeeLoginMethod('password'); setAttendeeOtpSent(false); setSignupOtpSent(false); clearStatus(); }}
           >
             Sign in
           </button>
@@ -222,75 +182,29 @@ export default function LoginPage() {
           </div>
         )}
 
-        {flow === 'login' && !isAttendee && (
+        {flow === 'login' && attendeeLoginMethod === 'password' && (
           <form onSubmit={staffSignIn} className="mt-5 space-y-4">
             <div>
-              <label className="label" htmlFor="staff-email">Email</label>
-              <input id="staff-email" className="input" type="email" autoComplete="username" required value={staffLogin.email} onChange={(event) => setStaffLogin({ ...staffLogin, email: event.target.value })} />
+              <label className="label" htmlFor="login-email">Email</label>
+              <input id="login-email" className="input" type="email" autoComplete="username" required value={staffLogin.email} onChange={(event) => setStaffLogin({ ...staffLogin, email: event.target.value })} />
             </div>
             <div>
-              <label className="label" htmlFor="staff-password">Password</label>
-              <input id="staff-password" className="input" type="password" autoComplete="current-password" required value={staffLogin.password} onChange={(event) => setStaffLogin({ ...staffLogin, password: event.target.value })} />
+              <label className="label" htmlFor="login-password">Password</label>
+              <input id="login-password" className="input" type="password" autoComplete="current-password" required value={staffLogin.password} onChange={(event) => setStaffLogin({ ...staffLogin, password: event.target.value })} />
             </div>
-            <button disabled={busy} className="button w-full">{busy ? 'Signing in…' : `Sign in as ${selectedStaffName}`}</button>
-          </form>
-        )}
-
-        {flow === 'signup' && !isAttendee && accountType !== 'volunteer' && (
-          <div className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-700">
-            {accountType === 'admin'
-              ? 'Admin accounts are created by a Super Admin. Ask your Super Admin to add your account, then sign in here.'
-              : 'The initial Super Admin account is created during setup. Super Admin accounts cannot be self-registered.'}
-          </div>
-        )}
-
-        {flow === 'signup' && !isAttendee && accountType === 'volunteer' && (
-          <form onSubmit={staffSignUp} className="mt-5 space-y-4">
-            <p className="text-sm text-slate-600">Create a Volunteer account. Admins can also add volunteers from Volunteer management.</p>
-            <div>
-              <label className="label" htmlFor="staff-name">Name</label>
-              <input id="staff-name" className="input" autoComplete="name" required maxLength="150" value={staffSignup.name} onChange={(event) => setStaffSignup({ ...staffSignup, name: event.target.value })} />
-            </div>
-            <div>
-              <label className="label" htmlFor="staff-signup-email">Email</label>
-              <input id="staff-signup-email" className="input" type="email" autoComplete="email" required maxLength="255" value={staffSignup.email} onChange={(event) => setStaffSignup({ ...staffSignup, email: event.target.value })} />
-            </div>
-            <div>
-              <label className="label" htmlFor="staff-signup-password">Password (at least 12 characters)</label>
-              <input id="staff-signup-password" className="input" type="password" autoComplete="new-password" required minLength="12" maxLength="200" value={staffSignup.password} onChange={(event) => setStaffSignup({ ...staffSignup, password: event.target.value })} />
-            </div>
-            <button disabled={busy} className="button w-full">{busy ? 'Creating account…' : `Sign up as ${selectedStaffName}`}</button>
-          </form>
-        )}
-
-        {flow === 'login' && isAttendee && (
-          <div className="mt-5">
-            <div className="mb-4 flex justify-center">
-              <button
-                type="button"
-                className="text-sm font-semibold text-brand underline"
-                onClick={() => {
-                  setAttendeeLoginMethod(attendeeLoginMethod === 'password' ? 'otp' : 'password');
-                  setAttendeeOtpSent(false);
-                  clearStatus();
-                }}
-              >
-                {attendeeLoginMethod === 'password' ? 'Use an email code for an existing pass' : 'Sign in with password'}
+            <button disabled={busy} className="button w-full">{busy ? 'Signing in…' : 'Sign in'}</button>
+            <p className="text-center text-sm text-slate-500">
+              Have an event pass but no password?{' '}
+              <button type="button" className="font-semibold text-brand underline" onClick={() => { setAttendeeLoginMethod('otp'); setAttendeeOtpSent(false); clearStatus(); }}>
+                Sign in with an email code
               </button>
-            </div>
-            {attendeeLoginMethod === 'password' ? (
-              <form onSubmit={attendeePasswordSignIn} className="space-y-4">
-                <div>
-                  <label className="label" htmlFor="attendee-login-email">Email</label>
-                  <input id="attendee-login-email" className="input" type="email" autoComplete="username" required value={attendeeLogin.email} onChange={(event) => setAttendeeLogin({ ...attendeeLogin, email: event.target.value })} />
-                </div>
-                <div>
-                  <label className="label" htmlFor="attendee-login-password">Password</label>
-                  <input id="attendee-login-password" className="input" type="password" autoComplete="current-password" required value={attendeeLogin.password} onChange={(event) => setAttendeeLogin({ ...attendeeLogin, password: event.target.value })} />
-                </div>
-                <button disabled={busy} className="button w-full">{busy ? 'Signing in…' : 'Sign in as Attendee'}</button>
-              </form>
-            ) : !attendeeOtpSent ? (
+            </p>
+          </form>
+        )}
+
+        {flow === 'login' && attendeeLoginMethod === 'otp' && (
+          <div className="mt-5">
+            {!attendeeOtpSent ? (
               <form onSubmit={requestAttendeeOtp} className="space-y-4">
                 <div>
                   <label className="label" htmlFor="attendee-otp-email">Pass email</label>
@@ -314,15 +228,45 @@ export default function LoginPage() {
                 <button type="button" className="button-secondary w-full" onClick={() => { setAttendeeOtpSent(false); clearStatus(); }}>Use another email</button>
               </form>
             )}
+            <button type="button" className="mt-4 w-full text-center text-sm font-semibold text-brand underline" onClick={() => { setAttendeeLoginMethod('password'); setAttendeeOtpSent(false); clearStatus(); }}>
+              Sign in with email and password
+            </button>
           </div>
         )}
 
-        {flow === 'signup' && isAttendee && (
-          <div className="mt-5">
-            <p className="mb-4 text-sm text-slate-600">
-              Verify your email to create an Attendee account. Event passes are available when an organizer has added that email to an event.
-            </p>
-            {!signupOtpSent ? (
+        {flow === 'signup' && (
+          <div className="mt-5 space-y-4">
+            <div className="flex items-center justify-center gap-2 text-sm">
+              <span className="text-slate-500">I am</span>
+              {[['attendee', 'an attendee'], ['volunteer', 'a volunteer']].map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`rounded-full border px-3 py-1 font-semibold ${signupAs === value ? 'border-brand bg-brand text-white' : 'border-slate-200 text-slate-600'}`}
+                  onClick={() => { setSignupAs(value); setSignupOtpSent(false); clearStatus(); }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {signupAs === 'volunteer' ? (
+              <form onSubmit={staffSignUp} className="space-y-4">
+                <div>
+                  <label className="label" htmlFor="staff-name">Name</label>
+                  <input id="staff-name" className="input" autoComplete="name" required maxLength="150" value={staffSignup.name} onChange={(event) => setStaffSignup({ ...staffSignup, name: event.target.value })} />
+                </div>
+                <div>
+                  <label className="label" htmlFor="staff-signup-email">Email</label>
+                  <input id="staff-signup-email" className="input" type="email" autoComplete="email" required maxLength="255" value={staffSignup.email} onChange={(event) => setStaffSignup({ ...staffSignup, email: event.target.value })} />
+                </div>
+                <div>
+                  <label className="label" htmlFor="staff-signup-password">Password (at least 12 characters)</label>
+                  <input id="staff-signup-password" className="input" type="password" autoComplete="new-password" required minLength="12" maxLength="200" value={staffSignup.password} onChange={(event) => setStaffSignup({ ...staffSignup, password: event.target.value })} />
+                </div>
+                <button disabled={busy} className="button w-full">{busy ? 'Creating account…' : 'Create volunteer account'}</button>
+              </form>
+            ) : !signupOtpSent ? (
               <form onSubmit={requestAttendeeSignup} className="space-y-4">
                 <div>
                   <label className="label" htmlFor="attendee-name">Name</label>
@@ -348,6 +292,7 @@ export default function LoginPage() {
                 <button type="button" className="button-secondary w-full" onClick={() => { setSignupOtpSent(false); clearStatus(); }}>Use another email</button>
               </form>
             )}
+            <p className="text-center text-xs text-slate-500">Admin accounts are created by a Super Admin.</p>
           </div>
         )}
       </section>

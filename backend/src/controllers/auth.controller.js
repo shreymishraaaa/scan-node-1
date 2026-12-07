@@ -1,4 +1,4 @@
-const { verifyStaffCredentials, issueToken, publicUser } = require('../services/auth.service');
+const { verifyStaffCredentials, verifyAnyCredentials, issueToken, publicUser } = require('../services/auth.service');
 const { createPublicVolunteer } = require('../services/userManagement.service');
 const asyncHandler = require('../utils/asyncHandler');
 const { cookieOptions, tokenCookieOptions } = require('../utils/cookies');
@@ -14,7 +14,10 @@ const signup = asyncHandler(async (req, res) => {
 
 const login = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
-  const user = await verifyStaffCredentials(email, password, req.body.role);
+  // With a role: staff-only check for that role (older clients). Without: any account, routed by its role.
+  const user = req.body.role
+    ? await verifyStaffCredentials(email, password, req.body.role)
+    : await verifyAnyCredentials(email, password);
 
   // Deliberately identical for unknown emails, inactive accounts, and bad passwords.
   if (!user) return res.status(401).json({ error: 'Invalid email or password' });

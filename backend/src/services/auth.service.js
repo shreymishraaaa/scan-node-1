@@ -26,6 +26,16 @@ async function verifyStaffCredentials(email, password, expectedRole) {
   return user;
 }
 
+/** One sign-in for everyone: any active account with a password (super admin, admin, volunteer or attendee).
+ * The account's own role decides where the user goes next. */
+async function verifyAnyCredentials(email, password) {
+  const user = await findUserForLogin(email);
+  const passwordMatches = await bcrypt.compare(password, user?.password_hash || DUMMY_BCRYPT_HASH);
+
+  if (!user || !user.is_active || !user.password_hash || !passwordMatches) return null;
+  return user;
+}
+
 async function verifyAttendeeCredentials(email, password) {
   const user = await findUserForLogin(email);
   const passwordMatches = await bcrypt.compare(password, user?.password_hash || DUMMY_BCRYPT_HASH);
@@ -57,4 +67,4 @@ function publicUser(user) {
   };
 }
 
-module.exports = { verifyStaffCredentials, verifyAttendeeCredentials, issueToken, publicUser };
+module.exports = { verifyStaffCredentials, verifyAnyCredentials, verifyAttendeeCredentials, issueToken, publicUser };
