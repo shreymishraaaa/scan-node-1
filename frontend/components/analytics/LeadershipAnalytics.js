@@ -319,7 +319,10 @@ export function LeadershipAnalytics({ eventId, eventName }) {
     { key: 'multi', label: 'Checked in on 2+ days', value: multiDay.length, test: (row) => (checkInByRegistration.get(row.id)?.days.length || 0) >= 2 },
     { key: 'never', label: 'Registered but never checked in', value: regs.filter((row) => !came(row)).length, test: (row) => !came(row) },
   ];
-  const daySourceRows = [1, 2, 3, 4].map((day) => filtered.checkIns.filter((row) => row.day === day));
+  const dayAttendance = [1, 2, 3, 4].map((day) => {
+    const present = regs.filter((row) => checkInByRegistration.get(row.id)?.days.includes(day)).length;
+    return { in: present, out: regs.length - present };
+  });
   const accYes = new Set(filtered.accommodation.yes.map((row) => row.id));
   const accNo = new Set(filtered.accommodation.no.map((row) => row.id));
   const matchLabel = (row) => (row.registrationId ? `Matched by ${row.matchMethod}` : 'No registration found');
@@ -493,17 +496,22 @@ export function LeadershipAnalytics({ eventId, eventName }) {
             onSelect={(d) => pickRegs(d.label, d.test)}
           />
         </ChartCard>
-        <ChartCard title="Check-ins per day by source">
+        <ChartCard title="Registered members per day: checked in vs not checked in">
           <LegendColumns
             categories={['Day 1', 'Day 2', 'Day 3', 'Day 4']}
             stacked
-            onSelect={(i, key) => pickChecks(`Day ${i + 1} check-ins ${key === 'upload' ? 'from uploaded files' : 'from the Zoho Creator link'}`,
-              (row) => row.day === i + 1 && (key === 'upload' ? fromUpload(row) : !fromUpload(row)))}
+            onSelect={(i, key) => {
+              const day = i + 1;
+              const cameThatDay = (row) => checkInByRegistration.get(row.id)?.days.includes(day);
+              if (key === 'in') pickRegs(`Day ${day}: checked in`, cameThatDay);
+              else pickRegs(`Day ${day}: not checked in`, (row) => !cameThatDay(row));
+            }}
             series={[
-              { key: 'link', label: 'Zoho Creator link', color: COLORS.s1, values: daySourceRows.map((rows) => rows.filter((r) => !fromUpload(r)).length) },
-              { key: 'upload', label: 'Uploaded files', color: COLORS.s2, values: daySourceRows.map((rows) => rows.filter(fromUpload).length) },
+              { key: 'in', label: 'Checked in', color: COLORS.s1, values: dayAttendance.map((d) => d.in) },
+              { key: 'out', label: 'Not checked in', color: COLORS.s2, values: dayAttendance.map((d) => d.out) },
             ]}
           />
+          <p className="mt-2 text-xs text-slate-500">Out of {number(regs.length)} registered members each day. Walk-ins without a registration are not included.</p>
         </ChartCard>
       </section>
 
