@@ -46,8 +46,13 @@ export default function LoginPage() {
 
   async function staffSignIn(event) {
     event.preventDefault();
-    setBusy(true);
     clearStatus();
+    // Browsers accept "name@123" as an email; the server needs a full address such as name@gmail.com.
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(staffLogin.email.trim())) {
+      setError('Enter your full email address, for example name@gmail.com.');
+      return;
+    }
+    setBusy(true);
     try {
       await finishLogin('/auth/login', staffLogin);
     } catch (caught) {
