@@ -248,13 +248,34 @@ export function Columns({ categories, series, stacked = false, onSelect, format 
 // ---------------------------------------------------------------- line
 
 /** points: [{ label, value, sub? }] */
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+/** "2026-11-25" -> "25 Nov"; other labels unchanged. */
+function shortDate(label) {
+  const m = String(label).match(ISO_DAY);
+  return m ? `${Number(m[3])} ${MONTH_NAMES[Number(m[2]) - 1]}` : label;
+}
+/** "2026-11-25" -> "25 Nov 2026"; other labels unchanged. */
+function longDate(label) {
+  const m = String(label).match(ISO_DAY);
+  return m ? `${Number(m[3])} ${MONTH_NAMES[Number(m[2]) - 1]} ${m[1]}` : label;
+}
+
 export function LineChart({ points, color = COLORS.s1, onSelect, format = (v) => v, height = 200, total }) {
   const { tip, show, hide } = useTip();
   const [ref, width] = useWidth(420);
   const pad = { l: 44, r: 20, t: 24, b: 28 };
   const max = niceMax(Math.max(...points.map((p) => p.value)));
-  // On a narrow chart with many points, label every n-th point only so labels don't collide.
-  const every = Math.max(1, Math.ceil((points.length * 44) / Math.max(1, width - pad.l - pad.r)));
+  // ISO dates ("2026-11-25") read better as "25 Nov"; the tooltip keeps the year.
+  const axisLabels = points.map((p) => shortDate(p.label));
+  const plotWidth = Math.max(1, width - pad.l - pad.r);
+  const step = points.length > 1 ? plotWidth / (points.length - 1) : plotWidth;
+  // Show every n-th label only, so neither the values nor the axis labels collide.
+  const widest = Math.max(...axisLabels.map((label) => String(label).length)) * 6.5 + 12;
+  const every = Math.max(1, Math.ceil(Math.max(30, widest) / step));
+  const last = points.length - 1;
+  // The last point is labelled too unless it would sit on top of the previous label.
+  const labelled = (i) => i % every === 0 || (i === last && last % every >= Math.ceil(every / 2));
   const x = (i) => pad.l + (points.length === 1 ? (width - pad.l - pad.r) / 2 : (i / (points.length - 1)) * (width - pad.l - pad.r));
   const y = (v) => pad.t + (1 - v / max) * (height - pad.t - pad.b);
   const ticks = [0, 0.5, 1].map((t) => t * max);
@@ -271,13 +292,13 @@ export function LineChart({ points, color = COLORS.s1, onSelect, format = (v) =>
         <path d={path} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" />
         {points.map((p, i) => (
           <g key={p.label}>
-            {(i % every === 0 || i === points.length - 1) && <text x={x(i)} y={y(p.value) - 12} textAnchor="middle" className="fill-ink text-[11px] font-semibold">{format(p.value)}</text>}
-            {(i % every === 0 || i === points.length - 1) && <text x={x(i)} y={height - 8} textAnchor={i === 0 && points.length > 1 ? 'start' : i === points.length - 1 && points.length > 1 ? 'end' : 'middle'} className="fill-slate-500 text-[11px]">{p.label}</text>}
+            {labelled(i) && <text x={x(i)} y={y(p.value) - 12} textAnchor="middle" className="fill-ink text-[11px] font-semibold">{format(p.value)}</text>}
+            {labelled(i) && <text x={x(i)} y={height - 8} textAnchor={i === 0 && points.length > 1 ? 'start' : i === last && points.length > 1 ? 'end' : 'middle'} className="fill-slate-500 text-[11px]">{axisLabels[i]}</text>}
             <circle cx={x(i)} cy={y(p.value)} r={5} fill={color} stroke="#fff" strokeWidth={2} />
             <circle
               cx={x(i)} cy={y(p.value)} r={16} fill="transparent" className={onSelect ? 'cursor-pointer' : ''}
               onClick={() => onSelect?.(i)}
-              onMouseMove={show(<TipBody color={color} label={p.label} lines={[format(p.value), total ? `${share(p.value, total)} of members` : '', p.sub, onSelect && 'Click to see members']} />)}
+              onMouseMove={show(<TipBody color={color} label={longDate(p.label)} lines={[format(p.value), total ? `${share(p.value, total)} of members` : '', p.sub, onSelect && 'Click to see members']} />)}
               onMouseLeave={hide}
             />
           </g>
