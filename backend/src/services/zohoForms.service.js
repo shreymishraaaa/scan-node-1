@@ -171,12 +171,15 @@ async function importEntriesCsv({ eventId, requester, file }) {
   const rows = (await parseCsvBuffer(await uploadAsCsv(file))).map(flattenEntry);
   if (!rows.length) throw new AppError(400, 'The file has no entries');
 
-  const { stored, guests } = await storeEntries(eventId, rows);
+  // Lazy require: leadershipAnalytics.service is not needed elsewhere in this module.
+  const { markZohoCheckIns, isCheckInEntry } = require('./leadershipAnalytics.service');
+  const { stored, guests: allGuests } = await storeEntries(eventId, rows);
+  // Check-in files only mark registered guests as checked in; they never add people to the guest list.
+  const registrationEmails = new Set(rows.filter((row) => !isCheckInEntry(row)).map(extractGuest).filter(Boolean).map((g) => g.email));
+  const guests = allGuests.filter((guest) => registrationEmails.has(guest.email));
   const guestResult = guests.length
     ? await importGuestRows({ eventId, requester, guests })
     : { imported: 0, alreadyExisting: 0 };
-  // Lazy require: leadershipAnalytics.service is not needed elsewhere in this module.
-  const { markZohoCheckIns, isCheckInEntry } = require('./leadershipAnalytics.service');
   const guestsCheckedIn = await markZohoCheckIns(event, rows.filter(isCheckInEntry));
   return {
     entries: rows.length,

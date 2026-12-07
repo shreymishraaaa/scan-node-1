@@ -460,6 +460,30 @@ async function markZohoCheckIns(event, checkInRecords) {
   return rowCount;
 }
 
+
+/** Puts every registrant from the Zoho registration link on the guest list (with a QR pass), so the
+ * event's "checked in / guests" reads against total registrations. Only new emails are inserted. */
+async function syncRegistrantsAsGuests(event, requester, registrationRecords) {
+  // Lazy require: zohoForms.service lazily requires this module too.
+  const { extractGuest } = require('./zohoForms.service');
+  const { importGuestRows } = require('./guestImport.service');
+  const byEmail = new Map();
+  for (const record of registrationRecords) {
+    const guest = extractGuest(record);
+    if (guest && !byEmail.has(guest.email)) byEmail.set(guest.email, guest);
+  }
+  if (!byEmail.size) return 0;
+  const { rows } = await db.query(
+    'SELECT lower(email::text) AS email FROM attendees WHERE event_id = $1 AND lower(email::text) = ANY($2::text[])',
+    [event.id, [...byEmail.keys()]]
+  );
+  const existing = new Set(rows.map((row) => row.email));
+  const guests = [...byEmail.values()].filter((guest) => !existing.has(guest.email));
+  if (!guests.length) return 0;
+  const result = await importGuestRows({ eventId: event.id, requester, guests });
+  return result.imported;
+}
+
 async function getLeadershipAnalyticsData({ eventId, requester }) {
   const event = await getManagedEvent(eventId, requester);
   const formsUrl = event.zoho_forms_report_url;
@@ -485,9 +509,12 @@ async function getLeadershipAnalyticsData({ eventId, requester }) {
     tag(checkInRecords.map(flattenZohoRecord), 'Zoho Creator link'),
     tag(uploaded.checkIns, 'Uploaded file'),
   );
+  // Guest list = registrations; checked in = registrants found in the check-in link or uploaded check-in files.
+  const registrantsAdded = await syncRegistrantsAsGuests(event, requester, registrations.records);
   const guestsMarkedCheckedIn = await markZohoCheckIns(event, checkIns.records);
   return {
     guestsMarkedCheckedIn,
+    registrantsAdded,
     registrationRecords: registrations.records,
     checkInRecords: checkIns.records,
     sources: {
@@ -511,6 +538,7 @@ module.exports = {
   fetchPublicCreatorRecords,
   mergeUploaded,
   markZohoCheckIns,
+  syncRegistrantsAsGuests,
   loadUploadedEntries,
   isCheckInEntry,
   timeKey,
