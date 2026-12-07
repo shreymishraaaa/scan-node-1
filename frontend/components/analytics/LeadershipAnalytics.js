@@ -288,7 +288,10 @@ export function LeadershipAnalytics({ eventId, eventName }) {
     color: [COLORS.s3, COLORS.s4, COLORS.muted, COLORS.s8, COLORS.s2, COLORS.s7, COLORS.s5][index % 7],
   }));
   const dailyRegistrations = filtered.registrationDates.map((group) => ({ label: group.label, value: group.count }));
-  const dailyCheckIns = filteredDayVisitors.map((group) => ({
+  // Event days with no check-in records at all (e.g. Day 4) are left out of every attendance chart.
+  const daysWithData = [1, 2, 3, 4].filter((day) => analysis.checkIns.some((row) => row.day === day));
+  const dailyCheckIns = filteredDayVisitors.filter((group) => daysWithData.includes(group.day)).map((group) => ({
+    dayNumber: group.day,
     day: `Day ${group.day}`,
     registered: group.registered,
     unregistered: group.unregistered,
@@ -319,7 +322,7 @@ export function LeadershipAnalytics({ eventId, eventName }) {
     { key: 'multi', label: 'Checked in on 2+ days', value: multiDay.length, test: (row) => (checkInByRegistration.get(row.id)?.days.length || 0) >= 2 },
     { key: 'never', label: 'Registered but never checked in', value: regs.filter((row) => !came(row)).length, test: (row) => !came(row) },
   ];
-  const dayAttendance = [1, 2, 3, 4].map((day) => {
+  const dayAttendance = daysWithData.map((day) => {
     const present = regs.filter((row) => checkInByRegistration.get(row.id)?.days.includes(day)).length;
     return { in: present, out: regs.length - present };
   });
@@ -451,7 +454,7 @@ export function LeadershipAnalytics({ eventId, eventName }) {
           <SelectFilter label="City" value={filters.city} onChange={(value) => setFilter('city', value)} options={uniqueOptions(analysis.registrations, 'city')} />
           <SelectFilter label="Payment status" value={filters.paymentStatus} onChange={(value) => setFilter('paymentStatus', value)} options={uniqueOptions(analysis.registrations.map((row) => ({ paymentStatus: row.paymentStatus })), 'paymentStatus')} />
           <SelectFilter label="Payment mode" value={filters.paymentMode} onChange={(value) => setFilter('paymentMode', value)} options={uniqueOptions(analysis.registrations, 'paymentMode')} />
-          <SelectFilter label="Attendance day" value={filters.day} onChange={(value) => setFilter('day', value)} options={['1', '2', '3', '4']} />
+          <SelectFilter label="Attendance day" value={filters.day} onChange={(value) => setFilter('day', value)} options={daysWithData.map(String)} />
           <label className="text-xs text-slate-600">Registration from<input className="input mt-1 py-2 text-sm" type="date" value={filters.startDate} onChange={(event) => setFilter('startDate', event.target.value)} /></label>
           <label className="text-xs text-slate-600">Registration to<input className="input mt-1 py-2 text-sm" type="date" value={filters.endDate} onChange={(event) => setFilter('endDate', event.target.value)} /></label>
         </div>
@@ -470,7 +473,7 @@ export function LeadershipAnalytics({ eventId, eventName }) {
         <Kpi label="Accommodation required" value={number(metrics.accommodationRequired)} note={`${percent(metrics.accommodationPercent)} of registrations`} />
         <Kpi label="Welcome kits given" value={number(metrics.totalWelcomeKitsGiven)} note={`${percent(metrics.welcomeKitPercent)} of check-in rows with known kit status`} />
         <Kpi label="Unique checked-in visitors" value={number(metrics.uniqueCheckedInVisitors)} />
-        <Kpi label="All first 3 days" value={number(metrics.allThreeDays.length)} note={`Day 4 visitors: ${number(metrics.dayFourVisitors.length)}`} />
+        <Kpi label="All first 3 days" value={number(metrics.allThreeDays.length)} note={daysWithData.includes(4) ? `Day 4 visitors: ${number(metrics.dayFourVisitors.length)}` : undefined} />
       </section>
 
       <h3 className="pt-2 text-lg font-semibold text-ink">Combined view: registrations + check-ins + uploaded files</h3>
@@ -498,10 +501,10 @@ export function LeadershipAnalytics({ eventId, eventName }) {
         </ChartCard>
         <ChartCard title="Registered members per day: checked in vs not checked in">
           <LegendColumns
-            categories={['Day 1', 'Day 2', 'Day 3', 'Day 4']}
+            categories={daysWithData.map((day) => `Day ${day}`)}
             stacked
             onSelect={(i, key) => {
-              const day = i + 1;
+              const day = daysWithData[i];
               const cameThatDay = (row) => checkInByRegistration.get(row.id)?.days.includes(day);
               if (key === 'in') pickRegs(`Day ${day}: checked in`, cameThatDay);
               else pickRegs(`Day ${day}: not checked in`, (row) => !cameThatDay(row));
@@ -521,7 +524,7 @@ export function LeadershipAnalytics({ eventId, eventName }) {
             categories={dailyCheckIns.map((row) => row.day)}
             stacked
             onSelect={(i, key) => {
-              const day = i + 1;
+              const day = dailyCheckIns[i].dayNumber;
               if (key === 'registered') pickRegs(`Day ${day}: registered members who checked in`, (row) => checkInByRegistration.get(row.id)?.days.includes(day));
               else pickChecks(`Day ${day}: unregistered visitors`, (row) => !row.registrationId && row.day === day);
             }}
