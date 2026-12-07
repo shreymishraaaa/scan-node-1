@@ -61,7 +61,8 @@ export function DataSourcesPanel({ event, onChanged }) {
       const result = await api(`/events/${eventId}/zoho-forms/import`, { method: 'POST', body });
       if (fileRef.current) fileRef.current.value = '';
       setFileName('');
-      return `Imported ${result.entries} row${result.entries === 1 ? '' : 's'} from ${file.name}; ${result.guestsImported} new guest${result.guestsImported === 1 ? '' : 's'} added.`;
+      return `Imported ${result.entries} row${result.entries === 1 ? '' : 's'} from ${file.name}; ${result.guestsImported} new guest${result.guestsImported === 1 ? '' : 's'} added`
+        + (result.guestsCheckedIn ? `; ${result.guestsCheckedIn} guest${result.guestsCheckedIn === 1 ? '' : 's'} marked as checked in.` : '.');
     });
   };
 

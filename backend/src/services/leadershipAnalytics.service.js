@@ -423,6 +423,43 @@ async function loadUploadedEntries(eventId) {
   };
 }
 
+
+// Zoho shows times in the organisation's timezone (India). Used to turn "03-Dec-2026 08:20:29" into an instant.
+const ZOHO_UTC_OFFSET = process.env.ZOHO_UTC_OFFSET || '+05:30';
+const offsetMinutes = (() => {
+  const m = ZOHO_UTC_OFFSET.match(/^([+-])(\d{2}):?(\d{2})$/);
+  return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 330;
+})();
+const localDate = (date) => new Date(new Date(date).getTime() + offsetMinutes * 60_000).toISOString().slice(0, 10);
+
+/** Marks guests as checked in when the Zoho check-in data (link or uploaded file) has their email.
+ * Only check-ins dated within the event's days count; the earliest one sets checked_in_at.
+ * Guests already checked in (e.g. by the ScanNode scanner) are left unchanged. */
+async function markZohoCheckIns(event, checkInRecords) {
+  const firstDay = localDate(event.starts_at);
+  const lastDay = localDate(event.ends_at);
+  const earliest = new Map();
+  for (const record of checkInRecords) {
+    const who = recordIdentity(record);
+    if (!who.startsWith('email:')) continue;
+    const when = recordTime(record); // "YYYY-MM-DD HH:mm" in Zoho local time, or ''
+    if (!when) continue;
+    const day = when.slice(0, 10);
+    if (day < firstDay || day > lastDay) continue;
+    const at = new Date(`${when.replace(' ', 'T')}:00${ZOHO_UTC_OFFSET}`).toISOString();
+    const email = who.slice(6);
+    if (!earliest.has(email) || at < earliest.get(email)) earliest.set(email, at);
+  }
+  if (!earliest.size) return 0;
+  const { rowCount } = await db.query(
+    `UPDATE attendees AS a SET checked_in = TRUE, checked_in_at = c.at::timestamptz
+     FROM UNNEST($2::text[], $3::text[]) AS c(email, at)
+     WHERE a.event_id = $1 AND a.checked_in = FALSE AND lower(a.email::text) = c.email`,
+    [event.id, [...earliest.keys()], [...earliest.values()]]
+  );
+  return rowCount;
+}
+
 async function getLeadershipAnalyticsData({ eventId, requester }) {
   const event = await getManagedEvent(eventId, requester);
   const formsUrl = event.zoho_forms_report_url;
@@ -448,7 +485,9 @@ async function getLeadershipAnalyticsData({ eventId, requester }) {
     tag(checkInRecords.map(flattenZohoRecord), 'Zoho Creator link'),
     tag(uploaded.checkIns, 'Uploaded file'),
   );
+  const guestsMarkedCheckedIn = await markZohoCheckIns(event, checkIns.records);
   return {
+    guestsMarkedCheckedIn,
     registrationRecords: registrations.records,
     checkInRecords: checkIns.records,
     sources: {
@@ -471,6 +510,8 @@ module.exports = {
   fetchPublicFormsRecords,
   fetchPublicCreatorRecords,
   mergeUploaded,
+  markZohoCheckIns,
+  loadUploadedEntries,
   isCheckInEntry,
   timeKey,
 };

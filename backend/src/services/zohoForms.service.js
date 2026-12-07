@@ -166,7 +166,7 @@ function parseCsvBuffer(buffer) {
 }
 
 async function importEntriesCsv({ eventId, requester, file }) {
-  await getManagedEvent(eventId, requester);
+  const event = await getManagedEvent(eventId, requester);
   if (!file) throw new AppError(400, 'Attach the Zoho Forms export (CSV or .xlsx) in the field named "file"');
   const rows = (await parseCsvBuffer(await uploadAsCsv(file))).map(flattenEntry);
   if (!rows.length) throw new AppError(400, 'The file has no entries');
@@ -175,9 +175,13 @@ async function importEntriesCsv({ eventId, requester, file }) {
   const guestResult = guests.length
     ? await importGuestRows({ eventId, requester, guests })
     : { imported: 0, alreadyExisting: 0 };
+  // Lazy require: leadershipAnalytics.service is not needed elsewhere in this module.
+  const { markZohoCheckIns, isCheckInEntry } = require('./leadershipAnalytics.service');
+  const guestsCheckedIn = await markZohoCheckIns(event, rows.filter(isCheckInEntry));
   return {
     entries: rows.length,
     stored,
+    guestsCheckedIn,
     guestsImported: guestResult.imported,
     guestsAlreadyExisting: guestResult.alreadyExisting,
     withoutNameOrEmail: rows.length - rows.filter((row) => extractGuest(row)).length,
